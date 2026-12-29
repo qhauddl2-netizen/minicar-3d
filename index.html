@@ -90,12 +90,38 @@
   #stand .r.sel { background:rgba(34,211,197,.18); border-radius:8px; }
   #stand .r b { width:18px; } #stand .r span.t { margin-left:auto; font-size:12px; opacity:.9; font-variant-numeric:tabular-nums; }
   #stand .head { font-size:13px; color:var(--teal); margin-bottom:4px; }
-  #center { left:0; right:0; top:24%; text-align:center; font-size:140px; font-style:italic; -webkit-text-stroke:3px #0a2a7a; }
+  body.lit #msg { top:42%; }      /* 신호등이 켜져 있으면 안내는 그 아래에 */
+  #boost { display:none; position:fixed; inset:-35%; z-index:1; pointer-events:none; will-change:transform,opacity; background:repeating-conic-gradient(from 0deg, transparent 0 2.1deg, rgba(255,255,255,.75) 2.4deg 2.7deg, transparent 3.1deg 6.7deg, rgba(150,225,255,.6) 7deg 7.6deg, transparent 8deg 11deg); -webkit-mask-image:radial-gradient(closest-side, transparent 34%, #000 78%); mask-image:radial-gradient(closest-side, transparent 34%, #000 78%); }
+  #center { left:0; right:0; top:22%; text-align:center; font-size:140px; font-style:italic; -webkit-text-stroke:3px #0a2a7a; }
   #msg { left:0; right:0; top:11%; text-align:center; font-size:26px; }
   #rbtns { right:16px; top:16px; display:flex; gap:10px; align-items:flex-start; pointer-events:auto; }
   .camwrap { position:relative; }
   #camMenu { position:absolute; top:calc(100% + 6px); right:0; z-index:3; display:flex; flex-direction:column; gap:8px; padding:10px; min-width:150px; background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:0 10px 24px rgba(0,0,0,.4); }
   #camMenu .btn { margin:0; text-align:left; white-space:nowrap; }
+  /* 신호등: 검은 몸체 + 챙 + LED 렌즈. 빨강(준비·3·2·1) → 노랑(곧 출발) → 초록(출발) */
+  #lights { --d:58px; left:0; right:0; top:7%; display:flex; justify-content:center; }
+  #lights.hide { display:none; }
+  #lights .tl { position:relative; display:flex; gap:calc(var(--d) * .2); padding:calc(var(--d) * .24) calc(var(--d) * .3); border-radius:calc(var(--d) * .36); background:linear-gradient(180deg,#3a4048,#1b1f25 18%,#12151a 80%,#07090c); border:2px solid #05070a; box-shadow:inset 0 2px 0 rgba(255,255,255,.22), inset 0 -3px 6px rgba(0,0,0,.6), 0 10px 22px rgba(0,0,0,.45); }
+  #lights .tl::before, #lights .tl::after { content:''; position:absolute; bottom:100%; width:9px; height:60vh; background:linear-gradient(90deg,#5b636e,#aab2bd 45%,#4a515b); } #lights .tl::before { left:24%; } #lights .tl::after { right:24%; }      /* 위에서 내려온 지지대 */
+  #lights i { --c:#ff2a22; position:relative; width:var(--d); height:var(--d); border-radius:50%; border:3px solid #050608; background:radial-gradient(circle at 50% 50%, rgba(0,0,0,.42) 0 32%, transparent 36%) 0 0/6px 6px, radial-gradient(circle at 38% 30%, rgba(255,255,255,.2), transparent 38%), color-mix(in srgb, var(--c) 20%, #0b0d10); box-shadow:inset 0 5px 10px rgba(0,0,0,.75); }
+  #lights i:nth-child(2) { --c:#ffc21a; } #lights i:nth-child(3) { --c:#19f07a; }
+  #lights i::before { content:''; position:absolute; left:-7px; right:-7px; top:-8px; height:58%; border-radius:var(--d) var(--d) 0 0; border:6px solid #0a0c0f; border-bottom:0; border-top-width:9px; box-shadow:0 -1px 0 rgba(255,255,255,.2); box-sizing:border-box; }      /* 햇빛 가리개 */
+  #lights.red i:nth-child(1), #lights.yellow i:nth-child(2), #lights.green i:nth-child(3) { background:radial-gradient(circle at 50% 50%, rgba(255,255,255,.4) 0 26%, transparent 42%) 0 0/6px 6px, radial-gradient(circle, color-mix(in srgb, var(--c) 45%, #fff), var(--c) 62%); box-shadow:0 0 18px var(--c), 0 0 52px var(--c); }
+  #lights.yellow i:nth-child(2) { animation:tlBlink .3s steps(2,jump-none) infinite alternate; } @keyframes tlBlink { from { filter:brightness(.82); } to { filter:brightness(1.12); } }
+  #lights.green i:nth-child(3) { box-shadow:0 0 26px var(--c), 0 0 90px var(--c); }
+  body.lit #center { top:24%; }
+  #holdBtn { position:absolute; left:50%; bottom:calc(8% + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:4; width:min(440px, 88vw); padding:20px 26px 22px; margin:0; border-radius:26px; border:5px solid #fff; background:linear-gradient(180deg,#ffd84a,#ff9a1f 60%,#f27a00); color:#3a1600; font:inherit; font-weight:900; line-height:1.15; cursor:pointer; pointer-events:auto; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; box-shadow:0 9px 0 #a34a00, 0 16px 34px rgba(0,0,0,.45); animation:holdPulse 1s ease-in-out infinite; }
+  #holdBtn::before { content:''; position:absolute; inset:-5px; border-radius:26px; border:5px solid #ffd84a; pointer-events:none; animation:holdRing 1.2s ease-out infinite; }
+  #holdBtn.hide { display:none; }
+  #holdBtn b { display:block; font-size:38px; letter-spacing:1px; pointer-events:none; } #holdBtn small { display:block; font-size:16px; font-weight:800; margin-top:5px; pointer-events:none; }
+  #holdBtn.held { background:linear-gradient(180deg,#ff5a4f,#c4141a); color:#fff; box-shadow:0 3px 0 #6d0a0e, 0 8px 20px rgba(0,0,0,.45); transform:translateX(-50%) translateY(6px); animation:none; } #holdBtn.held::before { display:none; }
+  #holdBtn.go { background:linear-gradient(180deg,#5dff95,#12b94c 60%,#0a9239); color:#fff; text-shadow:0 2px 4px rgba(0,60,20,.6); box-shadow:0 9px 0 #05602a, 0 0 46px #2dff7a; animation:holdPulse .45s ease-in-out infinite; } #holdBtn.go b { font-size:46px; } #holdBtn.go::before { display:block; border-color:#5dff95; animation-duration:.6s; }
+  @keyframes holdPulse { 50% { transform:translateX(-50%) scale(1.05); } }
+  @keyframes holdRing { from { transform:scale(1); opacity:.9; } to { transform:scale(1.13,1.4); opacity:0; } }
+  @media (prefers-reduced-motion:reduce) { #holdBtn, #holdBtn::before { animation:none !important; } }
+  #replayTag { left:0; right:0; bottom:8%; display:flex; justify-content:center; align-items:center; gap:14px; font-size:24px; } #replayTag.hide { display:none; } #replayTag .btn { pointer-events:auto; margin:0; }
+  #spd .batt { display:flex; align-items:center; justify-content:flex-end; gap:6px; font-size:14px; margin-top:8px; } #spd .batt span { width:96px; height:9px; border-radius:6px; background:rgba(0,0,0,.45); overflow:hidden; border:1px solid rgba(255,255,255,.4); } #spd .batt i { display:block; height:100%; width:100%; background:linear-gradient(90deg,#ffb020,#35d07f); }
+  #gCar { width:100%; height:230px; display:block; border-radius:14px; background:radial-gradient(circle at 50% 45%,#2a4a94,#091537); border:1px solid rgba(120,170,255,.3); cursor:grab; touch-action:none; flex:none; }
   #help { left:16px; bottom:14px; font-size:13px; opacity:.9; line-height:1.7; }
   kbd { background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.4); border-radius:6px; padding:1px 7px; font-family:inherit; font-weight:700; }
   #spd { right:20px; bottom:16px; text-align:right; font-size:54px; line-height:1; }
@@ -114,7 +140,10 @@
   table.rk { min-width:0; width:100%; font-size:14px; margin:6px 0 4px; }
   table.rk td, table.rk th { padding:5px 8px; } table.rk tr.me { background:rgba(34,211,197,.2); }
   .roomsHead { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  #homeRank { margin:0; padding:5px 12px; font-size:12.5px; }
+  #homeBtns { display:flex; gap:6px; } #hapBtn { display:none; } .app #hapBtn { display:block; }
+  #offline { margin:0 0 8px; padding:9px 12px; border-radius:12px; background:#fff4d6; color:#5a3d00; font-size:13px; line-height:1.45; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  #offRetry { margin:0; flex:none; font-size:12.5px; padding:6px 12px; }
+  #homeRank, #hapBtn { margin:0; padding:5px 12px; font-size:12.5px; }
   .rk-tabs { display:flex; gap:6px; overflow-x:auto; padding:2px 2px 8px; margin:0 -2px 6px; scrollbar-width:thin; }
   .rk-tabs::-webkit-scrollbar { height:4px; } .rk-tabs::-webkit-scrollbar-thumb { background:rgba(255,255,255,.25); border-radius:3px; } .rk-tabs::-webkit-scrollbar-track { background:transparent; }
   .rk-tabs { scrollbar-color:rgba(255,255,255,.25) transparent; }
@@ -346,7 +375,7 @@
 
     /* 방 화면: 좌/우 패널 = 아래 시트 + 탭으로 전환 */
     /* 하단 고정 영역: 탭(코스 편집 / 방 정보) 아래에 시작 버튼. 시트는 이 영역의 실제 높이(--mbh) 위에 놓인다 */
-    #mobBottom { display:flex; flex-direction:column; gap:6px; position:fixed; left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); z-index:4; }
+    #mobBottom { display:flex; flex-direction:column; gap:6px; position:fixed; left:calc(8px + env(safe-area-inset-left)); right:calc(8px + env(safe-area-inset-right)); bottom:calc(8px + env(safe-area-inset-bottom)); z-index:4; }
     #mtabs { display:flex; gap:8px; }
     #mobStart #startBox { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:0; margin:0; }
     #mobStart #startBtn { flex:1; width:auto; margin:0; padding:8px 10px; font-size:19px; letter-spacing:0; }
@@ -355,7 +384,7 @@
     #mobStart #startChoice .row { gap:6px; flex-wrap:nowrap; width:100%; } #mobStart #startChoice .hint { margin:0 0 6px; font-size:11px; }
     #mobStart #startChoice .row .btn { flex:1 1 0; min-width:0; margin:0; padding-left:4px; padding-right:4px; white-space:nowrap; text-align:center; }
     /* 참여 인원: 오른쪽 위에 작게 고정 */
-    #mobPlist { display:block; position:fixed; top:calc(8px + env(safe-area-inset-top)); right:8px; width:172px; z-index:3; pointer-events:none; }
+    #mobPlist { display:block; position:fixed; top:calc(8px + env(safe-area-inset-top)); right:calc(8px + env(safe-area-inset-right)); width:172px; z-index:3; pointer-events:none; }
     #mobPlist #plist { margin:0; padding:4px 6px 5px; border-width:2px; border-radius:10px; font-size:12px; box-shadow:0 2px 0 rgba(0,0,0,.25); }
     #mobPlist .pl-head { padding:0 1px 3px; margin-bottom:1px; border-bottom-width:1px; font-size:12px; } #mobPlist .pl-head .cnt { padding:0 7px; font-size:12px; }
     #mobPlist .pl-row { padding:3px 2px; gap:6px; border-radius:6px; } #mobPlist .pl-row + .pl-row { margin-top:0; }
@@ -363,13 +392,13 @@
     #mobPlist .pl-name { font-size:12px; line-height:1.2; } #mobPlist .pl-me { margin-left:4px; padding:0 5px; font-size:10px; }
     #mobPlist .pl-sub { font-size:12px; margin-top:0; line-height:1.2; }
     #mobPlist .pl-empty { margin:3px 0; padding:3px; border-width:1px; font-size:12px; }
-    #editor:not(.hide) ~ #bgmBtn { left:8px; right:auto; bottom:auto; top:calc(50px + env(safe-area-inset-top)); width:36px; height:36px; font-size:16px; }
-    #bgmBtn { left:8px; bottom:calc(10px + env(safe-area-inset-bottom)); }
+    #editor:not(.hide) ~ #bgmBtn { left:calc(8px + env(safe-area-inset-left)); right:auto; bottom:auto; top:calc(50px + env(safe-area-inset-top)); width:36px; height:36px; font-size:16px; }
+    #bgmBtn { left:calc(8px + env(safe-area-inset-left)); bottom:calc(10px + env(safe-area-inset-bottom)); }
     #mtabs .mtab { flex:1; margin:0; padding:10px 6px; font-size:13px; border-radius:12px; position:relative; }
     .mtab .dot { display:none; position:absolute; right:9px; top:7px; width:9px; height:9px; border-radius:50%; background:#6dffa8; box-shadow:0 0 0 2px rgba(0,0,0,.4); }
     .mtab.ready .dot { display:block; }
     #editor.noleft #mtabs { display:none; }
-    #left, #right { position:fixed; left:8px; right:8px; top:auto; width:auto; max-height:42dvh; bottom:calc(var(--mbh, 64px) + 16px + env(safe-area-inset-bottom)); padding:10px 12px; border-radius:16px; }
+    #left, #right { position:fixed; left:calc(8px + env(safe-area-inset-left)); right:calc(8px + env(safe-area-inset-right)); top:auto; width:auto; max-height:42dvh; bottom:calc(var(--mbh, 64px) + 16px + env(safe-area-inset-bottom)); padding:10px 12px; border-radius:16px; }
     #editor.noleft #right { max-height:46dvh; }
     #editor[data-tab="left"] #right, #editor[data-tab="right"] #left, #editor[data-tab="none"] #left, #editor[data-tab="none"] #right { display:none; }
     /* 시트 닫기(✕): 방장만. 스크롤해도 시트 오른쪽 위에 붙어 있다 */
@@ -377,7 +406,7 @@
     #left > h2:first-of-type, #right > h2:first-of-type { min-height:36px; padding-top:8px; box-sizing:border-box; margin-bottom:2px; }
     #left .pal { clear:both; }
     /* 방 나가기: 왼쪽 위 */
-    #mobLeave { display:block; position:fixed; left:8px; top:calc(8px + env(safe-area-inset-top)); z-index:4; }
+    #mobLeave { display:block; position:fixed; left:calc(8px + env(safe-area-inset-left)); top:calc(8px + env(safe-area-inset-top)); z-index:4; }
     #mobLeave .btn { margin:0; padding:7px 12px; font-size:12px; }
     .lv-d { display:none; } .lv-m { display:inline; }
     /* 코스 부품: 한 줄에 6개 */
@@ -413,14 +442,18 @@
     #toast { bottom:calc(150px + env(safe-area-inset-bottom)); font-size:13px; max-width:90vw; text-align:center; }
 
     /* 레이스 화면 */
-    #stand { left:8px; top:calc(8px + env(safe-area-inset-top)); min-width:0; width:min(230px,58vw); padding:6px 8px; border-radius:12px; }
+    #stand { left:calc(8px + env(safe-area-inset-left)); top:calc(8px + env(safe-area-inset-top)); min-width:0; width:min(230px,58vw); padding:6px 8px; border-radius:12px; }
     #stand .r { font-size:12px; padding:3px 2px; gap:6px; } #stand .r span.t { font-size:10.5px; } #stand .head { font-size:11.5px; margin-bottom:2px; }
-    #rbtns { right:8px; top:calc(8px + env(safe-area-inset-top)); gap:6px; flex-direction:column; align-items:flex-end; }
+    #rbtns { right:calc(8px + env(safe-area-inset-right)); top:calc(8px + env(safe-area-inset-top)); gap:6px; flex-direction:column; align-items:flex-end; }
     #rbtns .btn { font-size:11.5px; padding:6px 10px; margin:0; }
     #camMenu { right:0; min-width:140px; padding:8px; }
     #help { display:none; }
-    #spd { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); font-size:34px; } #spd small { font-size:12px; } #spd div.nm { font-size:11px; margin-bottom:2px; }
-    #center { font-size:88px; top:20%; -webkit-text-stroke:2px #0a2a7a; }
+    #lights { --d:44px; top:15%; } #lights .tl::before, #lights .tl::after { width:7px; height:18px; }
+    #holdBtn { bottom:calc(112px + env(safe-area-inset-bottom)); padding:16px 18px 18px; } #holdBtn b { font-size:32px; } #holdBtn.go b { font-size:38px; } #holdBtn small { font-size:14px; }
+    #replayTag { flex-direction:column; font-size:18px; gap:8px; }
+    #gCar { height:190px; }
+    #spd { right:calc(12px + env(safe-area-inset-right)); bottom:calc(12px + env(safe-area-inset-bottom)); font-size:34px; } #spd small { font-size:12px; } #spd div.nm { font-size:11px; margin-bottom:2px; }
+    #center { font-size:88px; top:22%; -webkit-text-stroke:2px #0a2a7a; }
     #msg { font-size:16px; top:18%; padding:0 12px; }
 
     /* 결과 / 팝업 */
@@ -448,11 +481,21 @@
     .gfoot { padding:8px 12px calc(8px + env(safe-area-inset-bottom)); } .gfoot .btn { flex:1; font-size:15px; padding:11px 0; }
   }
   @media (max-width:380px) { .gopts { grid-template-columns:1fr; } }
+  /* 가로로 눕힌 휴대폰: 세로 공간이 모자라므로 아래 버튼을 한 줄로 모으고 로고를 줄인다 */
+  @media (max-height:480px) and (orientation:landscape) {
+    #mobBottom { flex-direction:row; align-items:stretch; gap:8px; } #mobBottom > div { flex:1 1 0; min-width:0; } #mobStart #startBtn { padding:6px 10px; }
+    .homeLogo .stk.big { font-size:38px; } .homeLogo .stk.small { font-size:22px; }
+    #home .card { width:min(720px, calc(94vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 96px)) !important; max-height:calc(100dvh - 96px - env(safe-area-inset-bottom)); }
+    #left, #right { max-height:52dvh; }
+    #holdBtn { bottom:calc(10px + env(safe-area-inset-bottom)); width:min(340px, 46vw); padding:9px 14px 11px; border-radius:20px; } #holdBtn b, #holdBtn.go b { font-size:25px; } #holdBtn small { font-size:12px; margin-top:2px; }
+    #lights { --d:34px; top:6%; } #center { font-size:64px; top:20%; } body.lit #center { top:22%; }      /* 떠오른 차가 가운데 보이게 */
+  }
   @media (max-width:380px) { .stk.big { font-size:28px; } .tools .btn { font-size:9px; } #stand { width:min(200px,56vw); } }
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="boost" aria-hidden="true"></div>
 <div id="loading">3D 모델 불러오는 중…</div>
 
 <div id="toast" class="hide"></div>
@@ -464,18 +507,20 @@
   <div class="card" style="text-align:left;width:min(660px,94vw);padding:24px 30px">
     <div style="text-align:center"><span class="sub">코스를 만들고, 친구와 함께 달려 보세요</span></div>
     <div class="nickbox"><div class="wrap"><span class="tag">닉네임</span><input id="nick" maxlength="12"></div></div>
-    <h2 class="roomsHead" style="margin:6px 0 6px;font-size:15px;color:var(--teal);text-align:left">참여할 수 있는 방<button class="btn" id="homeRank">🏆 랭킹</button></h2>
+    <h2 class="roomsHead" style="margin:6px 0 6px;font-size:15px;color:var(--teal);text-align:left">참여할 수 있는 방<span id="homeBtns"><button class="btn" id="hapBtn"></button><button class="btn" id="homeRank">🏆 랭킹</button></span></h2>
+    <div id="offline" class="hide"><span><b>인터넷에 연결되지 않았어요.</b> 지금은 연습용 상대와만 달릴 수 있고, 아래 방도 연습용이에요.</span><button class="btn blue" id="offRetry">다시 연결</button></div>
     <div id="roomList" class="clist"></div>
     <div class="row" style="margin-top:14px;flex-wrap:nowrap;gap:10px">
       <button class="btn green big half" id="makeRoom"><span class="plus"></span>방 만들기</button>
       <button class="btn big half blue" id="carSetup"><span id="carSetupLabel">🔧 미니카 커스텀</span><span class="lockTip">레이스 3회 완주후 풀림</span></button>
     </div>
+    <div style="text-align:center;margin-top:10px"><button type="button" id="privacyBtn" style="background:none;border:0;padding:4px 10px;color:#a9b8e0;font:inherit;font-size:12px;text-decoration:underline;cursor:pointer">개인정보처리방침</button></div>
   </div>
 </div>
 
 <!-- ================= 방 화면 (방장: 트랙 커스텀 / 참여자: 보기 전용) ================= -->
 <div id="editor" class="hide">
-  <div class="hud" id="title">MINI 4WD CIRCUIT BUILDER</div>
+  <div class="hud" id="title">CHAMPION CIRCUIT BUILDER</div>
   <div id="mobPlist"></div>
   <div id="mobLeave"></div>
   <div id="mobBottom"><div id="mtabs"><button class="btn mtab on" id="mtLeft">🧩 코스 편집</button><button class="btn mtab" id="mtRight">⚙️ 설정<i class="dot"></i></button></div><div id="mobStart"></div></div>
@@ -524,10 +569,13 @@
 <!-- ================= 레이스 화면 ================= -->
 <div id="race" class="hide">
   <div id="stand" class="hud"></div>
-  <div class="hud" id="rbtns"><div class="camwrap"><button class="btn blue" id="camToggle">📷 카메라 변경</button><div id="camMenu" class="hide"><button class="btn camb on" data-m="0">🎥 추적</button><button class="btn camb" data-m="1">🛩 항공 추적</button><button class="btn camb" data-m="2">🗺 항공 전체</button><button class="btn camb" data-m="3">🖱 자유</button><button class="btn" id="camReset" title="0">⟲ 시점 초기화</button></div></div><button class="btn red" id="toEditor">경기종료</button></div>
+  <div class="hud" id="rbtns"><div class="camwrap"><button class="btn blue" id="camToggle">📷 카메라 변경</button><div id="camMenu" class="hide"><button class="btn camb on" data-m="0">🎥 추적</button><button class="btn camb" data-m="1">🛩 항공 추적</button><button class="btn camb" data-m="2">🗺 항공 전체</button><button class="btn camb" data-m="3">🖱 자유</button><button class="btn camb" data-m="4">📺 중계</button><button class="btn" id="camReset" title="0">⟲ 시점 초기화</button></div></div><button class="btn red" id="toEditor">경기종료</button></div>
+  <div class="hud hide" id="lights"><div class="tl"><i></i><i></i><i></i></div></div>
   <div class="hud" id="center"></div>
+  <button class="hide" id="holdBtn" type="button"></button>
+  <div class="hud hide" id="replayTag"><b></b><button class="btn" id="replaySkip">건너뛰기 ▶▶</button></div>
   <div class="hud" id="msg"></div>
-  <div class="hud" id="spd"><div class="nm" id="spdName"></div><span id="spdV">0</span><small> km/h</small></div>
+  <div class="hud" id="spd"><div class="nm" id="spdName"></div><span id="spdV">0</span><small> km/h</small><div class="batt" title="배터리">🔋<span><i id="batt"></i></span></div></div>
   <div class="hud" id="help"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 따라갈 차 선택 (1=나) &nbsp; <kbd>C</kbd> 카메라 전환 <kbd>V</kbd> 항공뷰 &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd>/드래그 시점 회전 &nbsp; 휠·<kbd>+</kbd><kbd>-</kbd> 확대 &nbsp; <kbd>0</kbd> 시점 초기화 &nbsp; <kbd>E</kbd> 경기종료 &nbsp; <kbd>M</kbd> 소리</div>
 </div>
 
@@ -552,11 +600,12 @@
   <div class="gbox">
     <div class="ghead">
       <h1>🔧 미니카 커스텀</h1>
-      <span class="greg-badge">타미야 공식 규정 기준</span>
+      <span class="greg-badge">실제 대회 규격 기준</span>
       <button class="btn" id="gClose" aria-label="닫기">✕</button>
     </div>
     <div class="gbody">
       <div class="gleft">
+        <canvas id="gCar" aria-label="내 미니카 3D 미리보기"></canvas>
         <div class="gview"><div id="gBp" class="gbp"></div><div id="gStats" class="gstats"></div></div>
         <div id="gSide" class="gside"></div>
         <div id="gTest" class="gtest"></div>

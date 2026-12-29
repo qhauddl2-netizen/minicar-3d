@@ -1,7 +1,9 @@
 // 미니카 커스텀(차고) 화면: 부품 선택 · 설계도 · 성능 비교 · 공식 규정 검사 · 테스트 주행(예상 기록)
 import { buildTrack, PRESETS } from './track.js';
-import { makeCar, stepCar, launchSpeed, LANE_LAT, TIME_SCALE } from './sim.js';
+import { makeCar, stepCar, launchSpeed, LANE_LAT, TIME_SCALE, LIFT } from './sim.js';
 import { SLOTS, GROUPS, KIT_PRESETS, slotList, partOf, normalizeKit, deriveSpec, checkRegs, isLegal, WALL_G, unlockOf, kitUnlock, nextUnlock, UNLOCK_MAX } from './parts.js';
+
+import { createCarPreview } from './carpreview.js';
 
 const KMH = 0.5;
 const $ = id => document.getElementById(id);
@@ -9,12 +11,12 @@ const fmt = t => { if (t == null || !isFinite(t)) return '--'; t /= TIME_SCALE; 
 const sameKit = (a, b) => SLOTS.every(s => a[s.key] === b[s.key]);
 
 /* ---------------------------------------------------------------- 성능 지표 (화면 표시용) */
-const cornerKmh = sp => Math.sqrt(WALL_G * 15) * sp.hold * KMH;        // 안쪽 레인 45° 코너에서 롤러로 버티는 한계
+const cornerKmh = sp => Math.sqrt(WALL_G * 15.56 / LIFT) * sp.hold * KMH;        // 안쪽 레인 45° 코너에서 롤러로 버티는 한계
 /** 막대 그래프 항목: v = 값, lo~hi = 막대 범위, better = 1(클수록 좋음) / -1(작을수록 좋음) */
 const STATS = [
   { key: 'speed',  label: '최고속도',  unit: 'km/h', v: sp => sp.vmax * KMH,        lo: 10, hi: 54, better: 1, dp: 1 },
   { key: 'accel',  label: '가속',      unit: '',     v: sp => sp.acc,               lo: 10, hi: 72, better: 1, dp: 0 },
-  { key: 'corner', label: '코너 한계', unit: 'km/h', v: cornerKmh,                  lo: 24, hi: 40, better: 1, dp: 1, tip: '안쪽 레인 45° 코너에서 벽을 타고 넘지 않고 버티는 속도 (무게중심·롤러 높이로 결정)' },
+  { key: 'corner', label: '코너 한계', unit: 'km/h', v: cornerKmh,                  lo: 21, hi: 36, better: 1, dp: 1, tip: '안쪽 레인 45° 코너에서 바퀴가 들리지 않고 버티는 속도 (무게중심·롤러 높이로 결정)' },
   { key: 'jump',   label: '착지 반발', unit: '%',    v: sp => sp.rest * 100,        lo: 20, hi: 62, better: -1, dp: 0, tip: '점프 착지 때 튀어 오르는 정도 — 낮을수록 안정' },
   { key: 'mass',   label: '무게',      unit: 'g',    v: sp => sp.mass,              lo: 110, hi: 170, better: -1, dp: 0 },
 ];
@@ -122,6 +124,7 @@ function sideview(sp) {
 export function createGarage({ getKit, onApply, getCourse, getRaces = () => 99, onOpen = () => { } }) {
   let races = 0, draft = null, applied = null, group = 'power', testTimer = 0, cache = new Map(), courseTr = null, courseName = '';
 
+  const preview = createCarPreview($('gCar'));
   const statRow = (st, sp, spA) => {
     const v = st.v(sp), va = st.v(spA), pct = x => Math.max(0, Math.min(100, (x - st.lo) / (st.hi - st.lo) * 100));
     const d = v - va, good = d * st.better > 0, show = Math.abs(d) >= (st.dp ? 0.05 : 0.5);
@@ -168,9 +171,9 @@ export function createGarage({ getKit, onApply, getCourse, getRaces = () => 99, 
   }
   function renderSpec() {
     const sp = deriveSpec(draft), spA = deriveSpec(applied), regs = checkRegs(sp), legal = regs.every(r => r.ok);
-    $('gBp').innerHTML = blueprint(sp); $('gSide').innerHTML = sideview(sp);
+    preview.show(sp.kit); $('gBp').innerHTML = blueprint(sp); $('gSide').innerHTML = sideview(sp);
     $('gStats').innerHTML = STATS.map(st => statRow(st, sp, spA)).join('') + '<div class="gs-note"><b></b> 지금 적용된 세팅</div>';
-    $('gRegs').innerHTML = `<div class="greg-h ${legal ? 'ok' : 'bad'}">${legal ? '✔ 타미야 공식 규정 통과' : '✖ 공식 규정 위반 — 레이스에 나갈 수 없어요'}</div>`
+    $('gRegs').innerHTML = `<div class="greg-h ${legal ? 'ok' : 'bad'}">${legal ? '✔ 대회 규격 통과' : '✖ 대회 규격 위반 — 레이스에 나갈 수 없어요'}</div>`
       + regs.map(r => `<div class="greg ${r.ok ? '' : 'bad'}"><span>${r.ok ? '✔' : '✖'} ${r.label}</span><b>${+r.value.toFixed(1)}${r.unit}</b><small>${r.rule}</small></div>`).join('');
     const dirty = !sameKit(draft, applied);
     $('gApply').disabled = !legal || !dirty;
@@ -207,7 +210,7 @@ export function createGarage({ getKit, onApply, getCourse, getRaces = () => 99, 
     cache = new Map();
     $('garage').classList.remove('hide'); refresh();
   }
-  function close() { clearTimeout(testTimer); $('garage').classList.add('hide'); }
+  function close() { clearTimeout(testTimer); preview.stop(); $('garage').classList.add('hide'); }
   $('gClose').onclick = close;
   $('gUndo').onclick = () => { draft = { ...applied }; refresh(); };
   $('gApply').onclick = () => { if (!isLegal(deriveSpec(draft))) return; applied = { ...draft }; onApply({ ...draft }); refresh(); };

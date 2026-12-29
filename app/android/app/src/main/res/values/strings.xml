@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">우리도챔피언</string>
+    <string name="title_activity_main">우리도챔피언</string>
+    <string name="package_name">com.uridochampion.race</string>
+    <string name="custom_url_scheme">com.uridochampion.race</string>
+</resources>

@@ -24,6 +24,10 @@ import {
   query as fsQuery, orderBy as fsOrderBy, limit as fsLimit, where, getCountFromServer,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
+import { GAME_VERSION, versionError } from './version.js';
+import { isApp } from './platform.js';
+import { cleanText } from './words.js';
+
 // 주의: backend.js 를 import 하면 순환(교착)이 생기므로, 필요한 것은 인자(helpers)로 받는다.
 const MAX = 3, STALE_MS = 6 * 3600 * 1000;      // 6시간 넘은 방은 목록에서 숨김
 const makeCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 4; i++) c += A[Math.floor(Math.random() * A.length)]; return c; };
@@ -55,7 +59,7 @@ function buildRanking(app, dummy, { loadUser }) {
       try {
         const c = col(ck, laps), me = loadUser().uid;
         const [snap, total, mine] = await within(Promise.all([getDocs(fsQuery(c, fsOrderBy('time'), fsLimit(lim))), count(c), getDoc(doc(c, me))]));
-        const rows = snap.docs.map((d, i) => ({ ...d.data(), uid: d.id, rank: i + 1, me: d.id === me }));
+        const rows = snap.docs.map((d, i) => ({ ...d.data(), name: cleanText(d.data().name), uid: d.id, rank: i + 1, me: d.id === me }));
         let myRank = null, myBest = null;
         if (mine.exists()) { myBest = mine.data(); myRank = (await within(count(fsQuery(c, where('time', '<', myBest.time))))) + 1; }
         return { rows, total, myRank, myBest };
@@ -100,14 +104,16 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
   const hold = (code, od) => { if (!handles.has(code)) handles.set(code, []); handles.get(code).push(od); };
   const release = code => { (handles.get(code) || []).forEach(od => od.cancel().catch(() => { })); handles.delete(code); };
   const bad = msg => Promise.reject(new Error(msg));
+  /** 방에 있는 다른 사람과 게임 버전이 다르면 들어가지 않는다 (서로 다른 결과를 보게 되므로) */
+  const checkVersion = players => { const e = versionError(Object.values(players || {}).filter(p => p.uid !== me().uid), isApp()); if (e) throw new Error(e); };
 
   /** rooms/{code} 의 값 → 게임 코드가 쓰는 스냅샷 모양 */
   function buildSnap(code, v) {
     const m = v.meta;
     let seq = null; try { seq = v.seq ? JSON.parse(v.seq) : null; } catch { /* */ }
-    const players = Object.entries(v.players || {}).map(([lane, p]) => ({ uid: p.uid, name: p.name, motor: p.motor, tire: p.tire, kit: typeof p.kit === 'string' ? p.kit : null, lane: +lane, bot: false }));
+    const players = Object.entries(v.players || {}).map(([lane, p]) => ({ uid: p.uid, name: cleanText(p.name), motor: p.motor, tire: p.tire, kit: typeof p.kit === 'string' ? p.kit : null, go: p.go || null, lane: +lane, bot: false }));
     const spectators = Object.keys(v.spectators || {}).map(uid => ({ uid, name: '' }));
-    return { code, title: m.title || '', night: !!m.night, hostUid: m.hostUid, seq, courseName: '', laps: m.laps, status: m.status, startAt: m.startAt || 0, seed: m.seed || 0, fillAI: !!m.fillAI, players, spectators, serverNow: srvNow() };
+    return { code, title: cleanText(m.title), night: !!m.night, hostUid: m.hostUid, seq, courseName: '', laps: m.laps, status: m.status, startAt: m.startAt || 0, seed: m.seed || 0, fillAI: !!m.fillAI, players, spectators, serverNow: srvNow() };
   }
   async function fetchSnap(code) {
     const s = await get(R(code)), v = s.val();
@@ -117,7 +123,7 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
   async function claimSlot(code, motor, tire, kit) {
     const u = me();
     for (const lane of LANE_ORDER) {
-      const r = await runTransaction(ref(db, `rooms/${code}/players/${lane}`), cur => cur ? undefined : { uid: u.uid, name: u.name, motor, tire, kit: kit || null });
+      const r = await runTransaction(ref(db, `rooms/${code}/players/${lane}`), cur => cur ? undefined : { uid: u.uid, name: u.name, motor, tire, kit: kit || null, ver: GAME_VERSION });
       if (r.committed) return lane;
     }
     return -1;
@@ -154,7 +160,7 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
 
     /* ---- 방 목록: 요약 노드만, 최근 30개만 구독 ---- */
     subscribeRoomList(cb) {
-      const row = r => ({ code: r.code, title: r.title || '', fixed: !!r.fixed, night: !!r.night, hostName: r.hostName || '?', laps: r.laps, hasCourse: !!r.hasCourse, seqLen: r.seqLen || 0, courseName: '', players: Object.keys(r.p || {}).length, max: MAX, status: r.status, created: r.created || 0 });
+      const row = r => ({ code: r.code, title: cleanText(r.title), fixed: !!r.fixed, night: !!r.night, hostName: cleanText(r.hostName) || '?', laps: r.laps, hasCourse: !!r.hasCourse, seqLen: r.seqLen || 0, courseName: '', players: Object.keys(r.p || {}).length, max: MAX, status: r.status, created: r.created || 0 });
       let rows = [], fixed = null;
       const emit = () => cb(fixed ? [row(fixed), ...rows] : rows.slice());
       const off1 = onValue(query(ref(db, 'roomList'), orderByChild('created'), limitToLast(30)), snap => {
@@ -170,13 +176,13 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
     async createRoom({ title, laps, night, motor, tire, kit }) {
       const u = me(); let code, tries = 0;
       do { code = makeCode(); if (++tries > 20) throw new Error('방 코드를 만들지 못했어요. 다시 시도해 주세요.'); } while ((await get(ref(db, `rooms/${code}/meta`))).exists());
-      const created = srvNow(), t = (String(title || '').trim().slice(0, 20)) || (u.name + '의 방');
+      const created = srvNow(), t = cleanText(String(title || '').trim().slice(0, 20)) || (u.name + '의 방');
       const meta = { title: t, night: !!night, hostUid: u.uid, laps, status: 'lobby', startAt: 0, seed: 0, fillAI: false, created };
       // 1단계: 방 + 목록 항목 (규칙상 방이 먼저 있어야 자리를 잡을 수 있음)
       await update(ref(db), { [`rooms/${code}/meta`]: meta, [`roomList/${code}`]: { code, title: t, night: !!night, hostUid: u.uid, hostName: u.name, laps, hasCourse: false, seqLen: 0, status: 'lobby', created } });
       // 2단계: 방장은 가운데 레인(1)
       const lane = LANE_ORDER[0];
-      const slot = { uid: u.uid, name: u.name, motor, tire, kit: kit || null };
+      const slot = { uid: u.uid, name: u.name, motor, tire, kit: kit || null, ver: GAME_VERSION };
       await update(ref(db), { [`rooms/${code}/players/${lane}`]: slot, [`roomList/${code}/p/${u.uid}`]: true });
       roles.set(code, 'host'); myLane.set(code, lane);
       const od1 = onDisconnect(R(code)); od1.remove(); hold(code, od1);       // 방장이 끊기면 방 삭제
@@ -200,6 +206,7 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
       if (ms.status !== 'lobby') throw new Error('이미 시작된 방이에요.');
       let lane = -1;
       const cur = (await get(ref(db, `rooms/${code}/players`))).val() || {};
+      checkVersion(cur);
       for (const [l, p] of Object.entries(cur)) if (p.uid === u.uid) lane = +l;
       if (lane < 0) { lane = await claimSlot(code, motor, tire, kit); if (lane < 0) throw new Error('방이 가득 찼어요 (최대 3명).'); }
       roles.set(code, 'guest'); myLane.set(code, lane);
@@ -215,6 +222,7 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
       const ms = (await get(ref(db, `rooms/${code}/meta`))).val();
       if (!ms) throw new Error('사라진 방이에요.');
       if (ms.status !== 'lobby') throw new Error('이미 시작된 방이라 관전할 수 없어요.');
+      checkVersion((await get(ref(db, `rooms/${code}/players`))).val());
       roles.set(code, 'spectator');
       const od = onDisconnect(ref(db, `rooms/${code}/spectators/${u.uid}`)); od.remove(); hold(code, od);
       await set(ref(db, `rooms/${code}/spectators/${u.uid}`), true);
@@ -265,6 +273,12 @@ async function buildRooms(app, dummy, { loadUser, LANE_ORDER, FIXED_ROOM }) {
     async setMySetup(code, { motor, tire, kit }) {
       const lane = myLane.get(code); if (lane == null || roles.get(code) === 'spectator') return false;
       await update(ref(db, `rooms/${code}/players/${lane}`), { motor, tire, kit: kit || null }).catch(() => { });
+      return true;
+    },
+    /** 내가 차를 놓은 시각 { s: 레이스 시드, r: 초록불 뒤 ms } — 내 자리 안에 쓰므로 규칙 변경이 필요 없다 */
+    async sendGo(code, go) {
+      const lane = myLane.get(code); if (lane == null || roles.get(code) === 'spectator') return false;
+      await update(ref(db, `rooms/${code}/players/${lane}`), { go }).catch(e => console.warn('[sendGo]', e));
       return true;
     },
     async startRoom(code, opts = {}) {

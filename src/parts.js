@@ -226,13 +226,13 @@ export function deriveSpec(kitIn) {
   const width = pl.span + ro.mm, length = 146 + pl.len, height = bo.h + (di.mm - 26) / 2 + 2;
   const chassisClear = di.mm / 2 - 10.5, clear = chassisClear - br.drop;
   return {
-    kit, mass, vmax, acc, grip: ti.grip, hold, fric, rest, wobble, brakeK: br.k,
+    kit, mass, vmax, acc, grip: ti.grip, hold, fric, rest, wobble, brakeK: br.k, rollDamp: 1 + (rl.n - 4) * 0.25 + { none: 0, side: 1, heavy: 1.5, rotary: 2.5 }[da.id],
     cgH: geo.cgH, contactH: geo.contactH, tipG: geo.tipG,
     // 롤러 접점이 높으면 점프 착지 때 롤러가 벽 위로 올라타 넘어가기 쉽다 (튕겨 나가는 기준 ↓)
     bounceOut: BOUNCE_BASE * (1 - Math.max(0, geo.contactH - 10) * 0.025),
     width, length, height, clear, tireMM: di.mm, tireW: 11,
     motor: mo, tire: ti,
-    // 넓은 차는 코너에서 레인 안쪽을 돌아 경로가 짧아진다 (공식 셋업 가이드). 1 레인폭 5 단위 ≈ 115mm
+    // 넓은 차는 코너에서 레인 안쪽을 돌아 경로가 짧아진다 (공식 셋업 가이드). 레인 안쪽 폭 115mm
     wideIn: Math.max(0, (width - 92)) / 23 * 0.5,
   };
 }
@@ -257,7 +257,7 @@ export function ratings(sp) {
   return {
     speed: cl(sp.vmax, 38, 100),
     accel: cl(sp.acc, 16, 64),
-    corner: cl(Math.sqrt(WALL_G * 15) * sp.hold, 50, 85),       // 안쪽 레인 45° 코너에서 롤러로 버틸 수 있는 속도
+    corner: cl(Math.sqrt(WALL_G * 15.56) * sp.hold, 50, 85),       // 안쪽 레인 45° 코너에서 롤러로 버틸 수 있는 속도
     jump: cl(0.6 - sp.rest + sp.brakeK * 0.12, 0, 0.55),
     light: cl(170 - sp.mass, 0, 60),
   };

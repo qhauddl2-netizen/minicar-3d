@@ -13,6 +13,8 @@
  *  시간은 모두 backend.now() (서버 시각 기준 ms) 를 사용합니다.
  * ==================================================================== */
 
+import { cleanText } from './words.js';
+
 export const BACKEND_KIND = 'dummy';
 
 const LS = {
@@ -36,8 +38,9 @@ export function courseKey(seq) {
 }
 
 const MOTOR_IDS = ['torque', 'hyper', 'power', 'atomic', 'mach'], TIRE_IDS = ['soft', 'mid', 'hard'];
-/** 「우리는 챔피언」(SBS 더빙판) 캐릭터 이름 — 닉네임 / 가짜 참여자 이름으로 사용 */
-export const CHAMP_NAMES = ['남궁열', '남궁호', '독고진', '독고민', '나원승', '나치티', '공진수'];
+/** 자동 닉네임 / 연습용 상대 이름 (직접 지은 이름) */
+export const CHAMP_NAMES = ['번개바퀴', '질주본능', '코너장인', '점프왕', '은빛롤러', '새벽질주', '불꽃모터'];
+const OLD_AUTO = /^(레이서|남궁열|남궁호|독고진|독고민|나원승|나치티|공진수)\d+$/;      // 예전 자동 닉네임: 새 이름으로 바꿔 준다
 const FAKE_NAMES = CHAMP_NAMES;
 
 /* ---------------------------------------------------------------- 사용자 */
@@ -46,8 +49,8 @@ function loadUser() {
   if (user) return user;
   let uid = LS.get('mini4wd.uid', null), name = LS.get('mini4wd.name', null);
   if (!uid) { uid = 'u' + Math.random().toString(36).slice(2, 10); LS.set('mini4wd.uid', uid); }
-  // 이름 없음 / 예전 자동 닉네임(레이서123)이면 캐릭터 이름 + 숫자로 새로 정한다
-  if (!name || /^레이서\d+$/.test(name)) { name = CHAMP_NAMES[Math.floor(Math.random() * CHAMP_NAMES.length)] + Math.floor(1 + Math.random() * 99); LS.set('mini4wd.name', name); }
+  // 이름 없음 / 예전 자동 닉네임이면 새로 정한다
+  if (!name || OLD_AUTO.test(name)) { name = CHAMP_NAMES[Math.floor(Math.random() * CHAMP_NAMES.length)] + Math.floor(1 + Math.random() * 99); LS.set('mini4wd.name', name); }
   user = { uid, name }; return user;
 }
 
@@ -135,7 +138,7 @@ const dummy = {
   now: () => Date.now(),
   getUser: () => wait({ ...loadUser() }, 30),
   userSync: () => ({ ...loadUser() }),
-  setName(name) { const u = loadUser(); u.name = String(name).trim().slice(0, 12) || u.name; LS.set('mini4wd.name', u.name); return wait({ ...u }, 30); },
+  setName(name) { const u = loadUser(); u.name = cleanText(String(name).trim().slice(0, 12)) || u.name; LS.set('mini4wd.name', u.name); return wait({ ...u }, 30); },
 
   /* ---- 랭킹 ---- */
   async topRecords({ courseKey: ck, laps, hint, limit = 10 }) {
@@ -165,7 +168,7 @@ const dummy = {
   /* ---- 방 ---- */
   async createRoom({ title, laps, night, motor, tire, kit }) {
     const u = loadUser(); let code; do { code = makeCode(); } while (rooms.has(code));
-    const h = { subs: new Set(), timers: [], fake: false, armed: false, room: { code, title: (String(title || '').trim().slice(0, 20)) || (u.name + '의 방'), night: !!night, hostUid: u.uid, seq: null, laps, status: 'lobby', startAt: 0, seed: 0, fillAI: false, players: [], spectators: [] } };
+    const h = { subs: new Set(), timers: [], fake: false, armed: false, room: { code, title: cleanText(String(title || '').trim().slice(0, 20)) || (u.name + '의 방'), night: !!night, hostUid: u.uid, seq: null, laps, status: 'lobby', startAt: 0, seed: 0, fillAI: false, players: [], spectators: [] } };
     rooms.set(code, h); addPlayer(h, { uid: u.uid, name: u.name, motor, tire, kit, lane: 0, bot: false });
     // 더미: 방장이 코스를 만드는 동안 가짜 참여자가 한참 뒤에 한 명씩 들어온다 (그 전에 시작하면 혼자하기/AI와하기)
     [20000, 45000].forEach(ms => h.timers.push(setTimeout(() => { if (h.room.status === 'lobby' && rooms.get(code) === h) addPlayer(h, botPlayer(h.room)); }, ms)));
@@ -204,6 +207,8 @@ const dummy = {
     return wait(true, 30);
   },
   /** 방장만. opts.ai: 혼자일 때 AI와 함께할지 (참여자가 있으면 무시) */
+  /** 내가 차를 놓은 시각 { s: 레이스 시드, r: 초록불 뒤 ms } */
+  sendGo(code, go) { const h = rooms.get(code), p = h && h.room.players.find(q => q.uid === loadUser().uid); if (p) { p.go = go; notify(h); } return wait(!!p, 20); },
   startRoom(code, opts = {}) {
     const h = rooms.get(code), u = loadUser(); if (!h) return Promise.reject(new Error('사라진 방이에요.'));
     if (h.room.hostUid !== u.uid) return Promise.reject(new Error('방장만 시작할 수 있어요.'));
@@ -238,6 +243,7 @@ const dummy = {
  * src/firebase-config.js 에 설정값이 채워져 있고 로그인까지 성공하면 방(실시간)은 Firebase,
  * 그 외(랭킹/코스)는 더미를 그대로 쓴다. 값이 비었거나 실패하면 전부 더미. */
 async function pick() {
+  if (navigator.onLine === false) return dummy;                 // 인터넷이 없으면 기다리지 않고 바로 연습 모드
   try {
     const { firebaseConfig } = await import('./firebase-config.js');
     if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId) return dummy;

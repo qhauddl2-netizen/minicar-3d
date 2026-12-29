@@ -21,7 +21,8 @@ export function conns(p) {
 export function worldPts(p) { return pinfo(p.type).pts.map(q => { const [rx, rz] = rot(p.k, q.x, q.z); return { x: p.x + rx, z: p.z + rz }; }); }
 export const match = (a, b) => a.pid !== b.pid && Math.hypot(a.x - b.x, a.z - b.z) < 0.6 && b.d === mod8(a.d + 4);
 
-const TH = 16.6, NEAR_ARC = 45;
+const TH = 13.8,       // 코스 전체 폭(약 365mm) + 여유
+   NEAR_ARC = 45;
 // cand 의 각 끝(S/E) 에서 다른 부품 q 의 끝(S/E)까지, 사이 부품 길이의 합 (최대 3개 경유)
 function chainLinks(cand, nbrs, byId, maxMid = 3) {
   const out = new Map();
