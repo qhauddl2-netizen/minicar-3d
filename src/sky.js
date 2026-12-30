@@ -27,7 +27,7 @@ function moonTex() {
 const CLOUD = `uniform sampler2D uNoise; uniform float uT; uniform float uN;
   vec2 cuv(vec3 d) { return d.xz / (max(d.y, 0.0) + 0.16) * 0.3; }
   float cden(vec2 p) { vec2 q = p + uT * vec2(0.0085, 0.003); return texture2D(uNoise, q * 0.42).r * 0.6 + texture2D(uNoise, q * 1.35 + uT * 0.0012).r * 0.29 + texture2D(uNoise, q * 4.1).r * 0.11; }
-  float ccov(float n) { return smoothstep(mix(0.53, 0.55, uN), mix(0.69, 0.8, uN), n); }`;
+  float ccov(float n) { return smoothstep(mix(0.62, 0.55, uN), mix(0.84, 0.8, uN), n); }`;
 
 export function createSky(scene, renderer) {
   const noise = noiseTex(), N = { value: 0 }, T = { value: 40 };
@@ -40,7 +40,7 @@ export function createSky(scene, renderer) {
         vec3 d = normalize(vD); float y = max(d.y, 0.0), s = max(dot(d, uSun), 0.0), m = max(dot(d, uMoon), 0.0); vec3 col;
         float h = pow(1.0 - y, 3.2);
         if (uN < 0.5) {
-          col = mix(vec3(0.055, 0.2, 0.62), vec3(0.5, 0.75, 1.0), h);
+          col = mix(vec3(0.10, 0.36, 0.86), vec3(0.60, 0.84, 1.0), h);
           col += vec3(1.0, 0.85, 0.6) * (pow(s, 8.0) * 0.1 + pow(s, 90.0) * 0.35);
           col += vec3(1.0, 0.95, 0.85) * smoothstep(0.9988, 0.9994, s) * mix(14.0, 5.0, uEnv);
         } else {
@@ -54,10 +54,10 @@ export function createSky(scene, renderer) {
         if (d.y > 0.0) {
           vec2 p = cuv(d); float n = cden(p), c = ccov(n) * smoothstep(0.015, 0.14, d.y);
           vec3 L = mix(uSun, uMoon, uN); float lit = clamp(0.62 + (n - cden(p + L.xz * 0.045)) * 3.6, 0.0, 1.0), thick = smoothstep(0.6, 0.92, n);
-          vec3 day = mix(vec3(0.5, 0.58, 0.7), vec3(1.25, 1.22, 1.17), lit) * (1.0 - thick * 0.22) + vec3(1.0, 0.9, 0.7) * pow(s, 24.0) * 0.5 * (1.0 - thick);
+          vec3 day = mix(vec3(0.74, 0.84, 0.97), vec3(1.0), lit) * (1.0 - thick * 0.22) + vec3(1.0, 0.9, 0.7) * pow(s, 24.0) * 0.5 * (1.0 - thick);
           vec3 ngt = mix(vec3(0.018, 0.024, 0.048), vec3(0.06, 0.075, 0.125), lit) + vec3(0.3, 0.36, 0.5) * pow(m, 40.0) * 0.5 * (1.0 - thick * 0.7);
-          col = mix(col, mix(day, ngt, uN), c * mix(0.96, 0.72, uN));
-        } else col = mix(col, mix(vec3(0.3, 0.31, 0.28), vec3(0.012, 0.014, 0.024), uN), smoothstep(0.0, -0.06, d.y));
+          col = mix(col, mix(day, ngt, uN), c * mix(0.8, 0.72, uN));
+        } else col = mix(col, mix(vec3(0.55, 0.54, 0.6), vec3(0.012, 0.014, 0.024), uN), smoothstep(0.0, -0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -93,7 +93,7 @@ export function createSky(scene, renderer) {
   const env = { day: bake(false), night: bake(true) }; N.value = 0;
   return {
     noise, lightDir: SUN_DIR.clone(),
-    setNight(on) { N.value = on ? 1 : 0; stars.visible = on; this.lightDir.copy(on ? MOON_LIGHT : SUN_DIR); scene.environment = on ? env.night : env.day; scene.environmentIntensity = on ? 1.1 : .62; scene.background = null; },
+    setNight(on) { N.value = on ? 1 : 0; stars.visible = on; this.lightDir.copy(on ? MOON_LIGHT : SUN_DIR); scene.environment = on ? env.night : env.day; scene.environmentIntensity = on ? 1.1 : .42; scene.background = null; },
     tick(dt) { T.value += dt; stars.material.uniforms.uPx.value = renderer.getPixelRatio(); },
   };
 }

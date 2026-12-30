@@ -11,6 +11,7 @@ import { createGarage } from './garage.js';
 import { COUNT, readyState, greenDelay, botReaction, judge, readGo, readFalse, nextSeed, setGo, advanceCar } from './start.js';
 import { buildCar, STYLES } from './carmodel.js';
 import { createVenue } from './venue.js';
+import { checkerLogo } from './people.js';
 import { createQuality } from './quality.js';
 import { createBroadcast, createRecorder } from './broadcast.js';
 import { initAudio, pauseAudio, engine, beep, sfx, setMuted, isMuted } from './audio.js';
@@ -34,7 +35,7 @@ const hexs = n => '#' + n.toString(16).padStart(6, '0');
 const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 9000);
@@ -79,13 +80,13 @@ function canvasTex(w, h, draw, repeat = true) {
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 const roadTex = canvasTex(1024, 1024, (g, w, h) => {      // 타미야 코스: 무광 플라스틱 (색은 부품별 vertexColor) + 레인마다 타이어 자국과 잔 흠집
-  g.fillStyle = '#f1f3f7'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#f8f7f5'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * .045})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
   for (const lane of [1 / 6, 3 / 6, 5 / 6]) for (const o of [-.1, .1]) {
-    const x = (lane + o) * w; for (let k = 0; k < 26; k++) { const a = x + (Math.random() - .5) * 30; g.strokeStyle = `rgba(35,38,48,${.015 + Math.random() * .035})`; g.lineWidth = 2 + Math.random() * 9; g.beginPath(); g.moveTo(a, 0); g.lineTo(a, h); g.stroke(); }
+    const x = (lane + o) * w; for (let k = 0; k < 26; k++) { const a = x + (Math.random() - .5) * 30; g.strokeStyle = `rgba(35,38,48,${.006 + Math.random() * .016})`; g.lineWidth = 2 + Math.random() * 9; g.beginPath(); g.moveTo(a, 0); g.lineTo(a, h); g.stroke(); }
   }
-  for (let i = 0; i < 150; i++) { const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = `rgba(20,25,40,${.04 + Math.random() * .1})`; g.lineWidth = .8 + Math.random(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - .5) * 26, y + (Math.random() - .5) * 170); g.stroke(); }
-  const shade = (x0, x1) => { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), h); };
+  for (let i = 0; i < 36; i++) { const x = Math.random() * w, y = Math.random() * h; g.strokeStyle = `rgba(20,25,40,${.025 + Math.random() * .05})`; g.lineWidth = .8 + Math.random(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - .5) * 26, y + (Math.random() - .5) * 170); g.stroke(); }
+  const shade = (x0, x1) => { const gr = g.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, 'rgba(74,52,60,.2)'); gr.addColorStop(1, 'rgba(74,52,60,0)'); g.fillStyle = gr; g.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), h); };
   shade(0, 38); shade(w, w - 38); for (const f of [1 / 3, 2 / 3]) { shade(w * f + 15, w * f + 48); shade(w * f - 15, w * f - 48); }      // 벽·칸막이 밑에 고이는 그늘
 });
 /* ---- 야외 경기장 + 낮 / 밤 (방을 만들 때 방장이 고른다) ---- 낮: 햇빛과 구름, 밤: 달빛·별·가로등과 헤드라이트 */
@@ -96,9 +97,9 @@ quality.build();
 function setNight(on) {
   on = !!on; if (night === on) return; night = on;
   venue.setNight(on); quality.setNight(on);
-  hemi.color.setHex(on ? 0x6f86c8 : 0xcfe2ff); hemi.groundColor.setHex(on ? 0x4a3828 : 0x8d877a); hemi.intensity = on ? 0.6 : 0.55;
-  sun.color.setHex(on ? 0xa9c0ff : 0xfff0d8); sun.intensity = on ? 0.8 : 2.7;
-  renderer.toneMappingExposure = on ? 0.85 : 0.92;
+  hemi.color.setHex(on ? 0x7f93dc : 0xfffaf4); hemi.groundColor.setHex(on ? 0x4a3f5a : 0xd2c8cc); hemi.intensity = on ? 0.6 : 1.75;
+  sun.color.setHex(on ? 0xa9c0ff : 0xfff3e2); sun.intensity = on ? 0.8 : 2.5;
+  renderer.toneMappingExposure = on ? 0.75 : 0.95;
   document.body.classList.toggle('night', on);
   vis.forEach(v => v.setLights(on));
 }
@@ -123,8 +124,8 @@ const seamMat = new THREE.MeshStandardMaterial({ map: seamTex, roughness: 0.7, t
  * ==================================================================== */
 const C = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };      // sRGB → 선형
 const COL = {
-  white: [C(0xeef1f6), C(0xdfe4ec)], red: C(0xd8232a), blue: C(0x1c5fc9),
-  up: C(0xd3f0de), down: C(0xf6e3c6), jump: C(0xffe9a0), brake: C(0x464a58), 
+  white: [C(0xf6ecd6), C(0xefe3c9)], red: C(0xe62a35), blue: C(0x2160e0),
+  up: C(0xcdeedd), down: C(0xffdcc2), jump: C(0xffe49a), brake: C(0x4a4f6a), 
 };
 const isCurve = type => /^(c45|c90|b90)/.test(type);
 /** 연속된 코너 묶음마다 번호를 매긴다 (직선 사이의 코너 = 한 묶음). 짝수=빨강, 홀수=파랑 */
@@ -229,7 +230,7 @@ function bodyGeos(tr) {
  * ==================================================================== */
 const root = new THREE.Group(); scene.add(root);
 const trackGroup = new THREE.Group(); root.add(trackGroup);
-const pillars = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.62, 1, 10), new THREE.MeshStandardMaterial({ color: 0xaab0ba, roughness: .7 }), 700);
+const pillars = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.62, 1, 10), new THREE.MeshStandardMaterial({ color: 0xeadfc8, roughness: .7 }), 700);
 pillars.castShadow = true; pillars.count = 0; root.add(pillars);
 const gate = new THREE.Group(); root.add(gate); gate.visible = false;
 
@@ -242,7 +243,7 @@ function drawSign() {
   g.clearRect(0, 0, w, h);
   const rr = (x, y, ww, hh, rad) => { g.beginPath(); g.moveTo(x + rad, y); g.arcTo(x + ww, y, x + ww, y + hh, rad); g.arcTo(x + ww, y + hh, x, y + hh, rad); g.arcTo(x, y + hh, x, y, rad); g.arcTo(x, y, x + ww, y, rad); g.closePath(); };
   rr(0, 0, w, h, r); g.fillStyle = '#ffffff'; g.fill();                                           // 흰 테두리
-  rr(14, 14, w - 28, h - 28, r - 10); const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, '#0a2a78'); bg.addColorStop(1, '#1e6bff'); g.fillStyle = bg; g.fill();
+  rr(14, 14, w - 28, h - 28, r - 10); const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, '#2563eb'); bg.addColorStop(1, '#3b82f6'); g.fillStyle = bg; g.fill();
   g.save(); rr(14, 14, w - 28, h - 28, r - 10); g.clip();                                         // 유리 느낌의 비스듬한 빛 줄무늬
   g.fillStyle = 'rgba(255,255,255,.13)'; g.beginPath(); g.moveTo(150, 0); g.lineTo(330, 0); g.lineTo(150, h); g.lineTo(-30, h); g.fill();
   g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.moveTo(380, 0); g.lineTo(430, 0); g.lineTo(250, h); g.lineTo(200, h); g.fill(); g.restore();
@@ -250,7 +251,6 @@ function drawSign() {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `800 100px ${face}`; const fit = Math.min(1, 840 / g.measureText(SIGN_TEXT).width);       // 글자 폭이 판을 넘지 않게
   g.font = `800 ${Math.round(110 * fit)}px ${face}`;
-  g.lineJoin = 'round'; g.lineWidth = 14; g.strokeStyle = '#06164a'; g.strokeText(SIGN_TEXT, w / 2, h / 2 + 6);
   g.fillStyle = '#ffffff'; g.fillText(SIGN_TEXT, w / 2, h / 2 + 6);
   signTex.needsUpdate = true;
 }
@@ -258,7 +258,7 @@ drawSign();
 if (document.fonts && document.fonts.load) document.fonts.load('800 100px "Noto Sans KR"', SIGN_TEXT).then(drawSign).catch(() => { });       // 글꼴이 로드되면 다시 그린다
 const sign = new THREE.Group(); root.add(sign); sign.visible = false;
 {
-  const face = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, alphaTest: 0.05 }), steel = new THREE.MeshStandardMaterial({ color: 0x3a4766, roughness: 0.5, metalness: 0.4 });
+  const face = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, alphaTest: 0.05 }), steel = new THREE.MeshStandardMaterial({ color: 0x343b5a, roughness: 0.55 });
   const board = new THREE.Mesh(new THREE.BoxGeometry(SIGN.W, SIGN.H, 0.9), [steel, steel, steel, steel, face, face]);       // 앞뒤(±z) 양면에서 읽힌다
   board.position.y = SIGN.CY; board.castShadow = true; sign.add(board);
   for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, SIGN.CY + 1, 10), steel); post.position.set(sx * (SIGN.W / 2 - 3), (SIGN.CY + 1) / 2 - 1, 0); post.castShadow = true; sign.add(post); }
@@ -280,11 +280,11 @@ function placeSign(tr) {
   return null;
 }
 {
-  const pm = new THREE.MeshStandardMaterial({ color: 0x1e6bff, roughness: .4, metalness: .3 });
+  const pm = new THREE.MeshStandardMaterial({ color: 0x7a4fe0, roughness: .45 });
   for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.2, 11, 1.2), pm); p.position.set(sx * (ROAD_HALF + 1.6), 5.5, 0); p.castShadow = true; gate.add(p); }
   const banner = canvasTex(512, 96, (g, w, h) => {
-    g.fillStyle = '#0b1a44'; g.fillRect(0, 0, w, h); g.fillStyle = '#22d3c5'; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8);
-    g.fillStyle = '#fff'; g.font = 'italic 800 60px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('START / GOAL', w / 2, h / 2 + 2);
+    g.fillStyle = '#7a4fe0'; g.fillRect(0, 0, w, h); checkerLogo(g, 54, h / 2, 17, '#ffffff'); checkerLogo(g, w - 54, h / 2, 17, '#ffffff');
+    g.fillStyle = '#fff'; g.font = 'italic 800 50px "Noto Sans KR",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('START / GOAL', w / 2, h / 2 + 2);
   }, false);
   const bm = new THREE.MeshStandardMaterial({ map: banner });
   const bar = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF * 2 + 4, 3.2, 1), [pm, pm, pm, pm, bm, bm]);
@@ -1147,7 +1147,7 @@ function poseCars(dt) {
 function handleEvents(c, i, quiet) {
   const mine = i === selCar, vol = mine ? 1 : 0.35, out = () => { rec.mark('out', i); if (mine) { shake = 0.8; haptic('heavy'); } };
   for (const e of c.events) {
-    const col = hexs(STYLES[i].main);
+    const col = NAME_COL[i];
     if (e.type === 'finish') { rec.mark('finish', i); if (!finishAt) finishAt = raceT; }
     if (quiet) continue;
     if (e.type === 'land') { sfx.land(vol); if (mine) { haptic('light'); say('점프 성공! 🚀', '#6dffa8'); shake = Math.max(shake, 0.4); } }
@@ -1300,13 +1300,14 @@ const endLookDrag = ev => {
 };
 canvas.addEventListener('pointerup', endLookDrag); canvas.addEventListener('pointercancel', endLookDrag);
 canvas.addEventListener('wheel', ev => { if (mode === 'build' || orbitCam()) return; ev.preventDefault(); lookZoom = clampN(lookZoom * Math.exp(ev.deltaY * 0.001), 0.4, 3); }, { passive: false });
+const NAME_COL = ['#a9ccff', '#ffa3ae', '#97f0b8'];      // 어두운 바탕 위에서 잘 읽히는 차 색(파랑·빨강·초록)
 function updateStandings() {
   const rk = ranking(), el = $('stand');
-  let h = `<div class="head">🏁 ${LAPS}랩 · ${fmtS(raceT)}</div>`;
+  let h = `<div class="head"><svg class="ic" viewBox="0 0 24 24"><use href="#i-flag"/></svg>${LAPS}랩 · ${fmtS(raceT)}</div>`;
   rk.forEach((c, i) => {
     const st = c.state === 'crash' ? '💥' : c.state === 'air' ? '🚀' : c.scrape ? '🔥' : '';
     const info = c.finished ? fmtS(c.finishTime) : `LAP ${Math.max(1, Math.min(LAPS, c.laps + 1))}/${LAPS} · ${Math.round(c.v * KMH)}km/h`;
-    h += `<div class="r ${c.colorIdx === selCar ? 'sel' : ''}" data-i="${c.colorIdx}"><b>${i + 1}</b><span class="dot" style="background:${hexs(STYLES[c.colorIdx].main)};width:13px;height:13px"></span>${c.name} ${st}<span class="t">${info}</span></div>`;
+    h += `<div class="r ${c.colorIdx === selCar ? 'sel' : ''}" data-i="${c.colorIdx}"><b>${i + 1}</b><span class="dot" style="background:${hexs(STYLES[c.colorIdx].main)}"></span><span class="n">${c.name} ${st}</span><span class="t">${info}</span></div>`;
   });
   el.innerHTML = h; el.querySelectorAll('.r').forEach(r => r.onclick = () => { selCar = +r.dataset.i; });
 }
@@ -1314,7 +1315,7 @@ function showResult() {
   const rk = ranking(), win = rk[0];
   $('resTitle').textContent = `🏆 ${win.name} 우승!`;
   $('resTable').innerHTML = '<tr><th>순위</th><th>차</th><th>기록</th><th>출발</th><th>베스트 랩</th><th>코스아웃</th></tr>' + rk.map((c, i) =>
-    `<tr><td>${i + 1}</td><td style="color:${hexs(STYLES[c.colorIdx].main)};font-weight:800">${c.name}</td><td>${c.finished ? fmtS(c.finishTime) : c.goMs == null ? '출발 안 함' : '주행 중'}</td><td>${c.goMs == null ? '--' : (c.goMs / 1000).toFixed(3) + '초'}</td><td>${fmtS(c.bestLap)}</td><td>${c.crashes}</td></tr>`).join('');
+    `<tr><td>${i + 1}</td><td style="color:${NAME_COL[c.colorIdx]};font-weight:800">${c.name}</td><td>${c.finished ? fmtS(c.finishTime) : c.goMs == null ? '출발 안 함' : '주행 중'}</td><td>${c.goMs == null ? '--' : (c.goMs / 1000).toFixed(3) + '초'}</td><td>${fmtS(c.bestLap)}</td><td>${c.crashes}</td></tr>`).join('');
   $('result').classList.remove('hide');
   startConfetti();
 }
@@ -1492,7 +1493,7 @@ $('homeRank').onclick = () => showRankingHome();
 /* ---- 배경음악: 접속하면 바로 재생 (브라우저가 막으면 첫 터치/키 입력에서 시작), 버튼으로 끄고 켜기 ---- */
 const bgm = new Audio('assets/sounds/bgm.mp3'); bgm.loop = true; bgm.volume = 0.35; bgm.preload = 'auto';   // 음원은 최대 -1.7dB 로 키워 둠(원본은 -20dB 로 너무 작았음)
 let bgmOn = store.get('mini4wd.bgm', true) !== false, bgmWait = false;
-function bgmUI() { const b = $('bgmBtn'); b.textContent = bgmOn ? '🔊' : '🔇'; b.title = bgmOn ? '배경음악 끄기' : '배경음악 켜기'; b.classList.toggle('off', !bgmOn); }
+function bgmUI() { const b = $('bgmBtn'); b.querySelector('use').setAttribute('href', bgmOn ? '#i-snd' : '#i-mute'); b.title = bgmOn ? '배경음악 끄기' : '배경음악 켜기'; b.classList.toggle('off', !bgmOn); }
 function bgmPlay() {
   if (!bgmOn || document.hidden) return;
   bgm.play().catch(() => {
@@ -1505,14 +1506,6 @@ function bgmPlay() {
 $('bgmBtn').onclick = () => { bgmOn = !bgmOn; store.set('mini4wd.bgm', bgmOn); if (bgmOn) bgmPlay(); else bgm.pause(); bgmUI(); };
 const soundPause = on => { pauseAudio(on); if (on) bgm.pause(); else bgmPlay(); };
 document.addEventListener('visibilitychange', () => soundPause(document.hidden));
-/* PC 경기 화면: 소리 버튼을 오른쪽 위 '카메라 변경' 왼쪽으로 옮긴다 (그 밖의 화면/모바일은 원래 자리) */
-function placeBgm() {
-  const b = $('bgmBtn'), rb = $('rbtns'), inRace = !$('race').classList.contains('hide') && !matchMedia('(max-width:820px), (max-height:560px)').matches;
-  if (inRace && b.parentNode !== rb) rb.insertBefore(b, rb.firstChild);
-  else if (!inRace && b.parentNode !== document.body) document.body.appendChild(b);
-}
-new MutationObserver(placeBgm).observe($('race'), { attributes: true, attributeFilter: ['class'] });
-matchMedia('(max-width:820px), (max-height:560px)').addEventListener('change', placeBgm);
 bgmUI(); bgmPlay();
 
 /* ---- 화면 전환 ---- */
