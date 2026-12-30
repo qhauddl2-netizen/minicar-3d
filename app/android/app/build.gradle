@@ -1,14 +1,20 @@
 apply plugin: 'com.android.application'
 
+/* 실제 광고를 켜는 스위치. false 면 스토어용 파일에도 구글의 시험용 광고가 나온다.
+ * 정식 공개할 때 true 로 바꾼다. 개발 중에 실제 광고를 반복해서 보면 광고 계정이 정지될 수 있다. */
+def realAds = false
+
 android {
+    buildFeatures { buildConfig = true }
     namespace = "com.uridochampion.race"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.uridochampion.race"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
+        versionCode 5
         versionName "1.0"
+        buildConfigField 'String', 'REWARD_UNIT', '"ca-app-pub-3940256099942544/5224354917"'   // 구글이 공개한 시험용 보상형 광고
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -35,6 +41,7 @@ android {
     buildTypes {
         release {
             if (keyFile.exists()) signingConfig = signingConfigs.release
+            if (realAds) buildConfigField 'String', 'REWARD_UNIT', '"ca-app-pub-2816580799508764/2404316688"'
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -53,6 +60,7 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation "com.google.android.gms:play-services-ads:$playServicesAdsVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

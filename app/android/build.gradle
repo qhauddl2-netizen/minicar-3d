@@ -19,6 +19,7 @@ apply from: "variables.gradle"
 
 allprojects {
     repositories {
+        maven { url = new File(rootDir, 'ads-maven').toURI() }   // node ads-lib.mjs 가 받아 둔 구글 광고 부품
         google()
         mavenCentral()
     }

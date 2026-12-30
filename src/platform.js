@@ -10,5 +10,9 @@ export function haptic(kind) { if (N() && hapticOn) N().haptic(kind); }
 /** 경기 중에는 화면이 꺼지지 않게 */
 export function keepAwake(on) { if (N()) N().keepAwake(on); }
 export function exitApp() { if (N()) N().exit(); }
+/** 보상형 광고(구글)를 볼 수 있는가. 앱에만 있다 */
+export const hasAd = () => !!(N() && N().rewardAd);
+/** 광고를 보여 준다 → 'done'(끝까지 봄) · 'closed'(중간에 닫음) · 'fail'(광고 없음, 인터넷 끊김) */
+export async function rewardAd() { try { return hasAd() ? await N().rewardAd() : 'fail'; } catch { return 'fail'; } }
 /** handlers: { back(), pause(), resume() } */
 export function bindApp(handlers) { if (N()) N().bind(handlers); }

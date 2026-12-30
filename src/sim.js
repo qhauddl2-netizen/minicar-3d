@@ -1,6 +1,7 @@
 // 미니4WD 자동 주행 시뮬레이션 (three.js 의존 없음). 운전 없음: 모터 + 세팅 + 코스가 결과를 결정한다.
 import { sampleAt, groundH, findIndex, JUMP, ROAD_HALF, LANE_PITCH, WALL_T, WALL_H, MM, isWave } from './track.js';
 import { MOTORS, TIRES, WALL_G, deriveSpec } from './parts.js';
+import { EMPTY, carMul, drain, isEmpty } from './battery.js';
 
 /* 모터·타이어 표와 세팅 → 성능 계산은 parts.js (미니카 커스텀) */
 export { MOTORS, TIRES };
@@ -100,8 +101,6 @@ function crashStep(car, tr, dt) {
 export const LEAN_OUT = 0.6;
 const LEAN_K = 42, LEAN_ARM = 0.9; export const LIFT = 1.24;     // LIFT: 한계보다 조금 일찍 들리기 시작하는 배율
 const LANE_LOAD = 0.3;          // 레인체인지에서 옆으로 옮겨 갈 때 받는 횡가속 비율
-const SAG = 0.0007;             // 배터리: 시간당 전압 강하 (모터가 셀수록 빠르다)
-export const SAG_FULL = 0.12;   // 이만큼 떨어지면 배터리 표시 0%
 /** 기울기 한 스텝. 넘어가면 true */
 function leanStep(car, load, dt) {
   const acc = LEAN_K * (load * (1 + LEAN_ARM * car.lean) - (1 - LEAN_ARM * car.lean)) - car.spec.rollDamp * car.leanV;
@@ -163,7 +162,7 @@ function laneCurv(car, tr, s) { const d = 1.5; return (laneLatAt(car, tr, s + d)
  *  모터 최고속도의 60% 이하, 출발 직후가 코너면 그 코너 한계속도의 90% 이하로 제한한다. */
 export const V_LAUNCH = 20;
 export function launchSpeed(car, tr) {
-  const info = sampleAt(tr, car.s), vmaxE = car.spec.vmax * (car.speedMul || 1);
+  const info = sampleAt(tr, car.s), vmaxE = car.spec.vmax * (car.speedMul || 1) * carMul(car);
   let v = Math.min(V_LAUNCH, vmaxE * 0.6);
   if (info.R > 0) v = Math.min(v, vcrit(car.tire, Math.max(8, info.R - info.sign * laneLatAt(car, tr, car.s))) * 0.9);
   return v;
@@ -173,7 +172,7 @@ export function launchSpeed(car, tr) {
 /** 레이스마다 같은 시드 → 모든 접속자에서 같은 난수열 (코너 흔들림) */
 function seeded(seed) { let a = (seed >>> 0) || 1; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export function makeCar(setup, lane, name, colorIdx) {
-  const spec = deriveSpec((setup && setup.kit) || setup);
+  const spec = deriveSpec((setup && setup.kit) || setup), charge = setup && setup.charge != null ? Math.max(EMPTY, setup.charge) : 1;
   return {
     rng: seeded((setup && setup.seed) || 12345 + Math.round((lane || 0) * 7)), jitPiece: -1, jit: 1,
     name, colorIdx, lane, laneIdx0: Math.max(0, LANE_LAT.indexOf(lane)),
@@ -182,14 +181,14 @@ export function makeCar(setup, lane, name, colorIdx) {
     laps: 0, finished: false, finishTime: null, lapStart: 0, lapTimes: [], bestLap: null,
     crashes: 0, scrape: false, events: [],
     lean: 0, leanV: 0, leanPeak: 0, leanSide: 0, load: 0,      // leanSide: +1 = 왼쪽(안쪽) 바퀴가 들림
-    pitch: 0, pitchV: 0, sag: 0, charge: 1,
+    pitch: 0, pitchV: 0, charge, charge0: charge, emptyTold: false,      // 배터리: 지금 · 출발할 때 · 다 쓴 채로 출발했다고 알렸는가
     // crash 상태 월드 좌표
     c: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, ry: 0 },
-    pieceAtCrash: 0, maxV: 0, jumpFrom: -1, ci: 0, vaultT: 0, vaultSign: 0, vaultObst: null, vaultCaught: false, caught: false,
+    pieceAtCrash: 0, maxV: 0, jumpFrom: -1, kidMask: 0, ci: 0, vaultT: 0, vaultSign: 0, vaultObst: null, vaultCaught: false, caught: false,
   };
 }
 
-function startCrash(car, tr, kind, bounceV) {
+function startCrash(car, tr, kind, bounceV, dir) {
   const p = sampleAt(tr, car.s);
   // 레인 오프셋 반영
   const nx = p.tz, nz = -p.tx; // 왼쪽 법선
@@ -200,23 +199,29 @@ function startCrash(car, tr, kind, bounceV) {
   c.x = p.x + nx * lat0; c.z = p.z + nz * lat0; c.y = isNaN(car.y) ? 0 : car.y;
   car.ci = findIndex(tr, ((car.s % tr.Ltot) + tr.Ltot) % tr.Ltot); car.vaultT = 0; car.vaultObst = null; car.vaultCaught = false; car.caught = false; car.launchT = 0;
   c.rx = (car.rng() - .5) * 9; c.rz = (car.rng() - .5) * 9; c.ry = (car.rng() - .5) * 6;
-  if (kind === 'flyoff' || kind === 'bounce') {
+  if (kind === 'flyoff' || kind === 'bounce' || kind === 'kid') {
     // 코스아웃: 실제 미니4WD처럼 바깥 벽을 타고 올라 트랙 밖으로 튀어 나간다.
     // 코너면 코너 바깥쪽, 착지 튕김이면 레인이 치우친 쪽(가운데 레인은 오른쪽) — 난수를 쓰지 않아 모든 접속자에서 같은 궤적.
-    const out = kind === 'flyoff' && p.sign ? -p.sign : (lat0 > 0.1 ? 1 : -1);
+    const out = kind === 'kid' ? dir : kind === 'flyoff' && p.sign ? -p.sign : (lat0 > 0.1 ? 1 : -1);
     const dWall = ROAD_HALF + WALL.T + CAR_HW - lat0 * out;            // 바깥 벽을 완전히 넘어설 때까지의 옆 거리
     const t = Math.min(0.55, Math.max(0.3, dWall / 14)), vOut = dWall / t;
     const need = WALL.H + 1.4;                                            // 벽 꼭대기보다 넉넉히 높게 넘는다
-    const vy = Math.max(kind === 'bounce' ? bounceV : 0, (need + 0.5 * G * t * t) / t);
-    const fwd = car.v * (kind === 'flyoff' ? 0.62 : 0.55);
+    const vy = Math.max(kind === 'flyoff' ? 0 : bounceV, (need + 0.5 * G * t * t) / t);
+    const fwd = car.v * (kind === 'flyoff' ? 0.62 : kind === 'kid' ? 0.12 : 0.55);
     c.vx = p.tx * fwd + nx * out * vOut; c.vz = p.tz * fwd + nz * out * vOut; c.vy = vy;
     car.launchT = 1.2;                                                      // 벽 바깥에 닿을 때까지(최대 1.2초) 칸막이·벽 충돌 없음
     c.rz = out * -(5 + Math.min(6, car.v * 0.06)); c.rx = (car.rng() - .5) * 4;     // 바깥으로 구르며 떨어진다
   } else { // 'gap' 추락
     c.vx = p.tx * car.v * 0.4; c.vz = p.tz * car.v * 0.4; c.vy = Math.min(car.vy, 0);
   }
-  car.events.push({ type: kind === 'flyoff' ? 'flyoff' : kind === 'bounce' ? 'bounceout' : 'fall' });
+  car.events.push({ type: kind === 'flyoff' ? 'flyoff' : kind === 'bounce' ? 'bounceout' : kind === 'kid' ? 'kidout' : 'fall' });
   car.v = 0; car.lean = car.leanV = car.leanPeak = car.load = car.pitch = car.pitchV = 0;
+}
+
+/** 아기가 건드렸다. out 이면 dir 쪽(+1 왼쪽)으로 튕겨 트랙을 벗어나고, 아니면 거의 멈춘다 */
+export function bumpCar(car, tr, visit, out, dir) {
+  if (out) startCrash(car, tr, 'kid', 9, dir); else { car.v *= 0.12; car.lean = car.leanV = car.leanPeak = 0; car.events.push({ type: 'kidslow' }); }
+  car.events[car.events.length - 1].visit = visit;
 }
 
 export function stepCar(car, tr, dt, raceT, laps) {
@@ -255,8 +260,10 @@ export function stepCar(car, tr, dt, raceT, laps) {
 
   // ---- ground
   const info = sampleAt(tr, car.s), sp = car.spec;
-  car.sag = Math.min(SAG_FULL, car.sag + SAG * (sp.motor.vmax / 47) ** 2 * dt); car.charge = 1 - car.sag / SAG_FULL;
-  const vmaxE = sp.vmax * (car.speedMul || 1) * (1 - car.sag);
+  const total = laps * tr.Ltot;                // 배터리는 한 경기에 한 칸, 달린 거리만큼 닳는다 (골인 뒤에는 닳지 않고, 코스아웃으로 되돌아가도 다시 차지 않는다)
+  car.charge = Math.min(car.charge, drain(car.charge0, Math.min(car.s, total) / total));
+  if (!car.emptyTold && isEmpty(car)) { car.emptyTold = true; car.events.push({ type: 'empty' }); }
+  const vmaxE = sp.vmax * (car.speedMul || 1) * carMul(car);
   let ds = 1;                                   // 레인에 따른 중심선 진행 비율
   let acc;
   if (car.v < vmaxE) acc = sp.acc * (1 - car.v / vmaxE) * (1 - 0.5 * Math.min(1, car.lean / 0.2)); else acc = -(car.v - vmaxE) * 1.5;

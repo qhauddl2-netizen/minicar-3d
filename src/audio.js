@@ -39,6 +39,12 @@ export const sfx = {
   crash: () => { for (let i = 0; i < 6; i++) burst(700 + Math.random() * 2600, .06 + Math.random() * .07, .4 / (1 + i * .5), 2.5, 'bandpass', i * .07 + Math.random() * .03); },
   lift: () => burst(4200, .22, .14, 5),
   grab: () => { burst(520, .05, .16, 1.2); burst(3000, .04, .08, 3, 'bandpass', .03); },
+  bolt: i => { beep(620 * 1.122 ** (i * 2), .16, 'triangle', .13); burst(5200, .07, .1, 3); },      // 번개가 하나씩 박힐 때마다 음이 올라간다
+  cell: i => beep(330 * 1.122 ** (i * 2), .14, 'square', .06),
+  charged: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .32, 'triangle', .13), i * 70)),
+  empty: () => sweep(420, 70, .9, 'sawtooth', .07),
+  cry: k => { for (let i = 0; i < 3; i++) setTimeout(() => sweep(880 - i * 40, 470, .34, 'triangle', .13 * k), i * 420); },      // 응애
+  giggle: k => { for (let i = 0; i < 4; i++) setTimeout(() => sweep(620 + i * 40, 1050 - i * 60, .1, 'sine', .11 * k), i * 115); },      // 아기 웃음
   drop: () => { burst(240, .1, .4, .8, 'lowpass'); burst(1800, .05, .2, 2); },
 };
 /** 앱을 내리거나 창을 가리면 합성음을 통째로 멈춘다 (화면 갱신이 멈춰도 모터음은 계속 울리므로) */

@@ -1,6 +1,6 @@
 // 미니카 커스텀: 부품 카탈로그 · 세팅(kit) → 주행 성능 계산 · 타미야 공식 규정 검사 (three.js 의존 없음)
 //
-// 타미야 미니4WD 공식 레이스 규정 (tamiya.com/english/mini4wd/regulation.htm, 2025.12 기준)
+// 타미야 미니4WD 공식 레이스 규정 (tamiya.com/english/mini4wd/regulation.htm, 2025.12 개정 기준)
 //   전폭 105mm 이하(롤러 포함) · 전고 70mm 이하 · 전장 165mm 이하 · 최저지상고 1mm 이상
 //   중량 90g 이상(배터리·모터 포함) · 타이어 지름 22~35mm, 폭 8~26mm · 롤러 개수/지름 제한 없음
 //   회전형 매스댐퍼 장착 위치 제한 없음 · 타이어 표면 재질 변경 금지 · 4WD 유지
@@ -9,104 +9,107 @@
 
 /* ---------------------------------------------------------------- 부품 카탈로그 */
 /* 모터 등급이 올라갈수록 최고속도와 가속이 함께 크게 오른다. 빠른 모터는 코너 한계를 넘기 쉬워서 코스아웃 위험도 같이 커진다. */
+/* 이름과 순서는 타미야 공식 모터 안내서(한쪽 축 모터)의 회전수 순서를 따른다. 공식 대회 허용 목록에 있는 것만 쓴다:
+ * 마하 대시는 PRO(양축) 섀시 전용, 울트라·플라즈마 대시는 공식 대회 사용 불가라 뺐다.
+ * id 는 저장된 세팅·방 동기화·기록에 쓰는 이름이라 바꾸지 않는다 (예전 이름이 남아 있어 표시 이름과 다르다). */
 export const MOTORS = [
-  { id: 'normal', name: '노멀 모터',  vmax: 31, acc: 17, desc: '키트 동봉 기본 모터 — 아주 느림, 점프는 힘들다' },
-  { id: 'torque', name: '토크 튠',    vmax: 41, acc: 24, desc: '느리지만 안정적' },
-  { id: 'hyper',  name: '하이퍼 대시', vmax: 47, acc: 26, desc: '키트 기본 · 균형형' },
-  { id: 'power',  name: '파워 대시',  vmax: 54, acc: 31, desc: '힘 좋은 가속형' },
-  { id: 'atomic', name: '아토믹 튠',  vmax: 61, acc: 36, desc: '빠름 — 코너 주의' },
-  { id: 'mach',   name: '마하 대시',  vmax: 74, acc: 44, desc: '최고속 — 코스아웃 위험' },
+  { id: 'normal', name: '노멀 모터',  vmax: 31, acc: 17, desc: '키트에 든 기본 모터. 느려서 점프가 힘들어요' },
+  { id: 'torque', name: '토크 튠 2',    vmax: 41, acc: 24, desc: '힘이 좋아 코너와 오르막이 많은 코스에 어울려요' },
+  { id: 'hyper',  name: '아토믹 튠 2', vmax: 47, acc: 26, desc: '힘과 속도의 균형이 좋아요' },
+  { id: 'power',  name: '라이트 대시',  vmax: 54, acc: 31, desc: '튠 모터와 하이퍼 대시의 중간이에요' },
+  { id: 'atomic', name: '하이퍼 대시 3',  vmax: 61, acc: 36, desc: '빠르고 힘도 좋아요. 코너에서 조심하세요' },
+  { id: 'mach',   name: '스프린트 대시',  vmax: 74, acc: 44, desc: '가장 빨라요. 코스 밖으로 나가기 쉬운 고수용이에요' },
 ];
 /* 타이어 컴파운드: grip = 롤러 없이 타이어만으로 코너를 도는 한계, mul = 직선 속도 배율, wall = 벽을 타고 돌 때 마찰 배율
  * 코너: 타이어 그립 한계(vc)까지는 벽에 닿지 않고 돈다. 그 이상은 롤러가 벽을 타며 감속(wall)하고, 코스아웃 한계는 롤러 세팅(hold)이 정한다.
  * 실제처럼 그립이 강한 타이어는 벽에서 버텨 차가 벽을 타고 오르기 쉽고(q↓), 미끄러운 타이어는 벽을 따라 매끄럽게 돈다. */
 export const TIRES = [
-  { id: 'soft', name: '소프트',       grip: 190, mul: 0.95,  wall: 1.3,  q: 0.90, desc: '그립↑ — 저속 코너 강함, 벽에 걸려 튀기 쉬움' },
-  { id: 'mid',  name: '미디엄',       grip: 135, mul: 0.98,  wall: 1.0,  q: 1.0,   desc: '무난한 기본 타이어' },
-  { id: 'hard', name: '하드',         grip: 90,  mul: 1.0,   wall: 0.85, q: 1.03,  desc: '그립↓ 직선↑ — 롤러로 돌리는 세팅' },
-  { id: 'low',  name: '로우 프릭션',  grip: 60,  mul: 1.02,  wall: 0.7,  q: 1.05,  desc: '벽을 미끄러지듯 돈다 — 롤러 세팅 필수' },
+  { id: 'soft', name: '소프트',       grip: 190, mul: 0.95,  wall: 1.3,  q: 0.90, desc: '코너에서 잘 붙잡아요. 대신 조금 느려요' },
+  { id: 'mid',  name: '미디엄',       grip: 135, mul: 0.98,  wall: 1.0,  q: 1.0,   desc: '어디서나 무난한 기본 타이어예요' },
+  { id: 'hard', name: '하드',         grip: 90,  mul: 1.0,   wall: 0.85, q: 1.03,  desc: '직선에서 빨라요' },
+  { id: 'low',  name: '로우 프릭션',  grip: 60,  mul: 1.02,  wall: 0.7,  q: 1.05,  desc: '벽을 미끄러지듯 돌아 가장 빨라요' },
 ];
 export const WALL_G = 135;           // 롤러로 벽을 탈 때의 기준 횡가속 (키트 기본 = 미디엄 타이어 그립과 같아서 예전 밸런스 유지)
 
 /** 슬롯별 선택지. stat 은 deriveSpec 이 읽는 값 */
 export const PARTS = {
   gear: [
-    { id: 'g50', name: '5:1 초기 기어',      v: 0.85, a: 1.25, desc: '가속 최강, 최고속 낮음' },
-    { id: 'g42', name: '4.2:1 기본 기어',    v: 1.0,  a: 1.0,  desc: '키트 기본' },
-    { id: 'g40', name: '4:1 기어',           v: 1.04, a: 0.95, desc: '약간 최고속 쪽' },
-    { id: 'g37', name: '3.7:1 하이스피드',   v: 1.09, a: 0.89, desc: '최고속↑ 가속↓' },
-    { id: 'g35', name: '3.5:1 초속 기어',    v: 1.14, a: 0.83, desc: '최고속 최강, 출발·오르막 약함' },
+    { id: 'g50', name: '5:1 초기 기어',      v: 0.85, a: 1.25, desc: '출발과 오르막이 가장 강해요' },
+    { id: 'g42', name: '4.2:1 기본 기어',    v: 1.0,  a: 1.0,  desc: '키트에 든 기본 기어예요' },
+    { id: 'g40', name: '4:1 기어',           v: 1.04, a: 0.95, desc: '속도를 조금 올려요' },
+    { id: 'g37', name: '3.7:1 하이스피드',   v: 1.09, a: 0.89, desc: '속도를 올리고 출발은 느려져요' },
+    { id: 'g35', name: '3.5:1 초속 기어',    v: 1.14, a: 0.83, desc: '가장 빠르지만 출발과 오르막이 약해요' },
   ],
   bearing: [ // 구동계 마찰: 키트의 플라스틱 부싱 → 볼베어링으로 바꾸면 같은 모터로도 눈에 띄게 빨라진다 (실제 첫 업그레이드)
-    { id: 'bush',  name: '플라스틱 부싱',            w: 0,   v: 1.0,  a: 1.0,  desc: '키트 기본 — 마찰이 커서 느리다' },
-    { id: 'b1150', name: '1150 볼베어링 (휠)',        w: 1.2, v: 1.07, a: 1.03, desc: '바퀴 회전 마찰↓' },
-    { id: 'b620',  name: '620 볼베어링 + 기어 베어링', w: 2.2, v: 1.12, a: 1.06, desc: '휠·카운터기어까지 베어링 — 최고 효율' },
+    { id: 'bush',  name: '플라스틱 부싱',            w: 0,   v: 1.0,  a: 1.0,  desc: '키트에 든 부품. 뻑뻑해서 느려요' },
+    { id: 'b1150', name: '1150 볼베어링 (휠)',        w: 1.2, v: 1.07, a: 1.03, desc: '바퀴가 부드럽게 돌아 빨라져요' },
+    { id: 'b620',  name: '620 볼베어링 + 기어 베어링', w: 2.2, v: 1.12, a: 1.06, desc: '바퀴와 기어까지 부드러워 가장 빨라요' },
   ],
   dia: [   // 소경은 가속, 대경은 최고속 (공식 셋업 가이드). 대경은 차 전체가 올라가 무게중심이 높아지고 착지가 튄다
-    { id: 'd24', name: '소경 24mm',  mm: 24, w: 7,  v: 0.93, a: 1.10, rest: -0.03, desc: '가속↑ 무게중심↓' },
-    { id: 'd26', name: '중경 26mm',  mm: 26, w: 8,  v: 1.0,  a: 1.0,  rest: 0,     desc: '기본 지름' },
-    { id: 'd31', name: '대경 31mm',  mm: 31, w: 11, v: 1.10, a: 0.86, rest: 0.05,  desc: '최고속↑ 무게중심↑' },
+    { id: 'd24', name: '소경 24mm',  mm: 24, w: 7,  v: 0.93, a: 1.10, rest: -0.03, desc: '출발이 빠르고 차가 낮아 안정적이에요' },
+    { id: 'd26', name: '중경 26mm',  mm: 26, w: 8,  v: 1.0,  a: 1.0,  rest: 0,     desc: '기본 크기예요' },
+    { id: 'd31', name: '대경 31mm',  mm: 31, w: 11, v: 1.10, a: 0.86, rest: 0.05,  desc: '가장 빠르지만 차가 높아 점프에서 튀어요' },
   ],
   roller: [ // q: 벽을 매끄럽게 타는 정도(벽 타기 한계 배율), fric: 벽을 타고 돌 때 감속 계수, w: 개당 무게(g)
-    { id: 'p9',  name: '9mm 플라스틱 롤러',            mm: 9,  w: 0.5, q: 0.95, fric: 3.0, desc: '키트 기본 — 마찰 큼' },
-    { id: 'a13', name: '13mm 알루미 베어링 롤러',       mm: 13, w: 1.4, q: 1.0,  fric: 1.8, desc: '베어링으로 마찰↓' },
-    { id: 'a17', name: '17mm 알루미 베어링 롤러',       mm: 17, w: 1.8, q: 1.03, fric: 1.7, desc: '지름↑ 벽 넘기 어려움' },
-    { id: 'a19', name: '19mm 알루미 베어링 롤러',       mm: 19, w: 2.1, q: 1.05, fric: 1.6, desc: '가장 크고 매끄러움' },
-    { id: 'r19', name: '19mm 플라스틱 링 롤러',         mm: 19, w: 2.4, q: 1.08, fric: 2.0, desc: '벽 충격 흡수 — 안정 최강' },
+    { id: 'p9',  name: '9mm 플라스틱 롤러',            mm: 9,  w: 0.5, q: 0.95, fric: 3.0, desc: '키트에 든 롤러. 벽에 닿으면 많이 느려져요' },
+    { id: 'a13', name: '13mm 알루미 베어링 롤러',       mm: 13, w: 1.4, q: 1.0,  fric: 1.8, desc: '벽을 부드럽게 타서 덜 느려져요' },
+    { id: 'a17', name: '17mm 알루미 베어링 롤러',       mm: 17, w: 1.8, q: 1.03, fric: 1.7, desc: '더 커서 벽을 잘 안 넘어요' },
+    { id: 'a19', name: '19mm 알루미 베어링 롤러',       mm: 19, w: 2.1, q: 1.05, fric: 1.6, desc: '크고 가장 부드러워요' },
+    { id: 'r19', name: '19mm 플라스틱 링 롤러',         mm: 19, w: 2.4, q: 1.08, fric: 2.0, desc: '플라스틱 링이 충격을 받아 줘요. 가장 안정적이에요' },
   ],
   rlay: [
-    { id: 'f2r2', name: '앞2 · 뒤2 (4개)',         n: 4, fric: 1.0,  desc: '기본 배치' },
-    { id: 'f2r4', name: '앞2 · 뒤2단 (6개)',       n: 6, fric: 1.07, desc: '뒤 윗단 롤러가 벽을 받쳐 접점↑' },
-    { id: 'f4r4', name: '앞뒤 2단 (8개)',           n: 8, fric: 1.14, desc: '앞뒤 모두 윗단 — 벽 타기 최소, 무겁고 마찰↑' },
+    { id: 'f2r2', name: '앞2 · 뒤2 (4개)',         n: 4, fric: 1.0,  desc: '가벼운 기본 배치예요' },
+    { id: 'f2r4', name: '앞2 · 뒤2단 (6개)',       n: 6, fric: 1.07, desc: '뒤쪽을 위아래로 받쳐 코너에 강해요' },
+    { id: 'f4r4', name: '앞뒤 2단 (8개)',           n: 8, fric: 1.14, desc: '코너에서 가장 안정적이지만 무거워요' },
   ],
   rheight: [ // 롤러 높이(mm, 지면 기준 · 26mm 타이어일 때). 무게중심에 가까울수록 코너에서 차가 바깥으로 기울지 않는다
-    { id: 'low',  name: '낮게 (7mm)',  h: 7,  desc: '키트 기본 — 무게중심보다 한참 낮아 코너에서 바깥으로 기운다' },
-    { id: 'mid',  name: '중간 (11mm)', h: 11, desc: '무게중심 가까이 — 벽 타기↓' },
-    { id: 'high', name: '높게 (15mm)', h: 15, desc: '코너 최강 — 롤러 무게가 위로 가고, 점프 착지 때 벽을 넘기 쉽다' },
+    { id: 'low',  name: '낮게 (7mm)',  h: 7,  desc: '점프에 강하고 코너에 약해요' },
+    { id: 'mid',  name: '중간 (11mm)', h: 11, desc: '코너와 점프의 균형이 좋아요' },
+    { id: 'high', name: '높게 (15mm)', h: 15, desc: '코너에 가장 강하지만 점프에서 벽에 걸리기 쉬워요' },
   ],
   plate: [ // span: 좌우 롤러 중심 사이 거리(mm) → 전폭 = span + 롤러 지름. len: 전장 증가(mm)
-    { id: 'std',    name: '기본 스테이',          span: 78, len: 2,  w: 3, q: 1.0,  desc: '폭이 좁아 규정 여유' },
-    { id: 'frp',    name: 'FRP 와이드 플레이트',  span: 85, len: 8,  w: 5, q: 1.03, desc: '폭↑ 코너 안쪽 주행' },
-    { id: 'carbon', name: '카본 와이드 플레이트', span: 88, len: 10, w: 4, q: 1.05, desc: '가볍고 단단함 — 큰 롤러는 규정 초과 주의' },
+    { id: 'std',    name: '기본 스테이',          span: 78, len: 2,  w: 3, q: 1.0,  desc: '좁고 가벼운 기본 부품이에요' },
+    { id: 'frp',    name: 'FRP 와이드 플레이트',  span: 85, len: 8,  w: 5, q: 1.03, desc: '폭을 넓혀 코너가 안정돼요' },
+    { id: 'carbon', name: '카본 와이드 플레이트', span: 88, len: 10, w: 4, q: 1.05, desc: '가볍고 단단해요. 17mm 롤러까지 달 수 있어요' },
   ],
   damper: [ // rest: 착지 반발 계수 감소량 (클수록 덜 튐), cg: 장착 높이(차축 기준 mm) — 사이드는 낮게 달려 무게중심을 낮춘다
-    { id: 'none',   name: '없음',                     w: 0,  rest: 0,    cg: 0,  desc: '가볍지만 점프 착지가 튄다' },
-    { id: 'side',   name: '사이드 매스댐퍼 (경량)',   w: 6,  rest: 0.10, cg: -6, desc: '반발 감소 · 낮게 달려 무게중심↓' },
-    { id: 'heavy',  name: '사이드 매스댐퍼 (헤비)',   w: 12, rest: 0.19, cg: -6, desc: '착지 안정 최강 · 무게중심↓↓ · 무겁다' },
-    { id: 'rotary', name: '회전형 매스댐퍼 (리어)',   w: 9,  rest: 0.15, cg: 3,  desc: '착지 + 코너 흔들림 흡수 (조금 높게 달림)' },
+    { id: 'none',   name: '없음',                     w: 0,  rest: 0,    cg: 0,  desc: '가볍지만 점프 뒤에 많이 튀어요' },
+    { id: 'side',   name: '사이드 매스댐퍼 (경량)',   w: 6,  rest: 0.10, cg: -6, desc: '덜 튀고 별로 무겁지 않아요' },
+    { id: 'heavy',  name: '사이드 매스댐퍼 (헤비)',   w: 12, rest: 0.19, cg: -6, desc: '가장 안 튀지만 무거워요' },
+    { id: 'rotary', name: '회전형 매스댐퍼 (리어)',   w: 9,  rest: 0.15, cg: 3,  desc: '점프와 코너 흔들림을 함께 잡아 줘요' },
   ],
   brake: [ // k: 경사로에서의 감속 강도, drop: 스펀지가 차체 바닥보다 내려오는 높이(mm, 지상고 감소)
-    { id: 'none', name: '없음',               k: 0,   drop: 0,   w: 0, desc: '감속 없음 — 점프에서 날아가기 쉽다' },
-    { id: 'b1',   name: '브레이크 스펀지 (약)', k: 0.3, drop: 0.5, w: 1, desc: '내리막·점프대에서 살짝 감속' },
-    { id: 'b2',   name: '브레이크 스펀지 (중)', k: 0.6, drop: 1.0, w: 1, desc: '점프 진입 속도 안정' },
-    { id: 'b3',   name: '브레이크 스펀지 (강)', k: 1.0, drop: 1.5, w: 1, desc: '강한 감속 — 느린 모터는 점프 실패' },
+    { id: 'none', name: '없음',               k: 0,   drop: 0,   w: 0, desc: '속도를 줄이지 않아요' },
+    { id: 'b1',   name: '브레이크 스펀지 (약)', k: 0.3, drop: 0.5, w: 1, desc: '점프 앞에서 살짝 줄여요' },
+    { id: 'b2',   name: '브레이크 스펀지 (중)', k: 0.6, drop: 1.0, w: 1, desc: '점프 앞에서 적당히 줄여요' },
+    { id: 'b3',   name: '브레이크 스펀지 (강)', k: 1.0, drop: 1.5, w: 1, desc: '많이 줄여요. 느린 모터는 점프를 못 넘어요' },
   ],
   body: [
-    { id: 'std',   name: '표준 플라스틱 바디',      w: 14, cg: 15, h: 40, desc: '튼튼한 기본 바디' },
-    { id: 'light', name: '경량 폴리카보네이트 바디', w: 7,  cg: 13, h: 38, desc: '가볍고 무게중심↓' },
+    { id: 'std',   name: '표준 플라스틱 바디',      w: 14, cg: 15, h: 40, desc: '튼튼한 기본 바디예요' },
+    { id: 'light', name: '경량 폴리카보네이트 바디', w: 7,  cg: 13, h: 38, desc: '가볍고 차가 낮아져 안정적이에요' },
   ],
 };
 
 /** 커스텀 화면 구성: 그룹 → 슬롯 */
 export const SLOTS = [
-  { key: 'motor',  group: 'power',  label: '모터' },
-  { key: 'gear',   group: 'power',  label: '기어비' },
-  { key: 'bearing', group: 'power', label: '베어링' },
-  { key: 'tire',   group: 'tire',   label: '타이어 컴파운드' },
-  { key: 'dia',    group: 'tire',   label: '타이어 지름' },
-  { key: 'roller', group: 'roller', label: '롤러' },
-  { key: 'rlay',   group: 'roller', label: '롤러 배치' },
-  { key: 'rheight', group: 'roller', label: '롤러 높이' },
-  { key: 'plate',  group: 'roller', label: '스테이 / 플레이트' },
-  { key: 'damper', group: 'stable', label: '매스댐퍼' },
-  { key: 'brake',  group: 'stable', label: '브레이크' },
-  { key: 'body',   group: 'stable', label: '바디' },
+  { key: 'motor',  group: 'power',  label: '모터', hint: '차의 힘과 속도를 정해요' },
+  { key: 'gear',   group: 'power',  label: '기어비', hint: '출발과 최고속도 중 무엇을 살릴지 정해요' },
+  { key: 'bearing', group: 'power', label: '베어링', hint: '바퀴를 부드럽게 돌려요' },
+  { key: 'tire',   group: 'tire',   label: '타이어 재질', hint: '단단할수록 직선에서 빨라요' },
+  { key: 'dia',    group: 'tire',   label: '타이어 크기', hint: '작으면 출발, 크면 최고속도가 좋아요' },
+  { key: 'roller', group: 'roller', label: '롤러', hint: '코너에서 벽을 타고 도는 바퀴예요' },
+  { key: 'rlay',   group: 'roller', label: '롤러 개수', hint: '많을수록 코너가 안정돼요' },
+  { key: 'rheight', group: 'roller', label: '롤러 높이', hint: '높을수록 코너에 강하고 점프에 약해요' },
+  { key: 'plate',  group: 'roller', label: '플레이트', hint: '롤러를 다는 판이에요. 넓을수록 코너가 안정돼요' },
+  { key: 'damper', group: 'stable', label: '매스댐퍼', hint: '점프 뒤에 튀는 것을 줄이는 추예요' },
+  { key: 'brake',  group: 'stable', label: '브레이크', hint: '점프 앞에서 속도를 줄여요' },
+  { key: 'body',   group: 'stable', label: '바디', hint: '가벼우면 빨라져요' },
 ];
 export const GROUPS = [
-  { id: 'power',  label: '⚡ 구동' },
-  { id: 'tire',   label: '🛞 타이어' },
-  { id: 'roller', label: '⚙️ 롤러' },
-  { id: 'stable', label: '🪂 안정' },
+  { id: 'power',  label: '파워' },
+  { id: 'tire',   label: '바퀴' },
+  { id: 'roller', label: '코너' },
+  { id: 'stable', label: '점프' },
 ];
 export const slotList = key => (key === 'motor' ? MOTORS : key === 'tire' ? TIRES : PARTS[key]);
 export const partOf = (kit, key) => slotList(key).find(x => x.id === kit[key]);
@@ -129,7 +132,7 @@ export function decodeKit(s) { const a = String(s || '').split('.'), o = {}; ORD
 /* ---------------------------------------------------------------- 해금 (레이스 완주 횟수)
  * 미니카 커스텀 화면 자체는 GARAGE_UNLOCK 회 완주 후 열리고, 부품은 5회부터 단계적으로 열린다.
  * 처음에는 키트에 든 부품만 쓸 수 있고, 레이스를 끝낼 때마다 단계적으로 상위 부품이 열린다.
- * 쉬운 업그레이드(기어·타이어·베어링)는 일찍, 강한 부품(아토믹/마하 대시, 2단 롤러, 카본, 링 롤러)은 늦게. 키트 기본 부품은 모두 0. */
+ * 쉬운 업그레이드(기어·타이어·베어링)는 일찍, 강한 부품(하이퍼/스프린트 대시, 2단 롤러, 카본, 링 롤러)은 늦게. 키트 기본 부품은 모두 0. */
 export const GARAGE_UNLOCK = 3;      // 미니카 커스텀 버튼이 열리는 레이스 완주 횟수
 const UNLOCK = {
   motor:   { normal: 0, torque: 0, hyper: 0, power: 6, atomic: 9, mach: 14 },
@@ -166,11 +169,11 @@ export const UNLOCK_MAX = Math.max(...Object.values(UNLOCK).flatMap(m => Object.
 
 /** 추천 세팅 (AI 와 '추천 세팅' 버튼이 쓴다) */
 export const KIT_PRESETS = [
-  { name: '키트 기본',   desc: '처음 조립한 그대로',                kit: { ...DEFAULT_KIT } },
-  { name: '밸런스',      desc: '어느 코스나 무난하게',              kit: { motor: 'power',  gear: 'g42', bearing: 'b1150', tire: 'mid',  dia: 'd26', roller: 'a13', rlay: 'f2r4', plate: 'frp',    damper: 'side',   brake: 'b1',   body: 'std' , rheight: 'mid'} },
-  { name: '코너 특화',   desc: '코너가 많은 테크니컬 코스 · 전폭 105mm 꽉 채움', kit: { motor: 'atomic', gear: 'g37', bearing: 'b620', tire: 'soft', dia: 'd26', roller: 'a17', rlay: 'f2r4', plate: 'carbon', damper: 'rotary', brake: 'b1',   body: 'light' , rheight: 'mid'} },
-  { name: '점프 안정',   desc: '점프·슬로프에서 튀지 않게',          kit: { motor: 'atomic', gear: 'g42', bearing: 'b620', tire: 'mid',  dia: 'd26', roller: 'a17', rlay: 'f2r4', plate: 'frp',    damper: 'heavy',  brake: 'b2',   body: 'std' , rheight: 'low'} },
-  { name: '풀 스피드',   desc: '가볍게 깎은 마하 대시 — 가장 빠르지만 코너에서 가끔 튀어 나감 (고수용)', kit: { motor: 'mach', gear: 'g42', bearing: 'b620', tire: 'hard', dia: 'd26', roller: 'a19', rlay: 'f2r4', plate: 'frp', damper: 'side', brake: 'b1', body: 'light' } },
+  { name: '키트 기본',   desc: '처음 조립한 그대로예요',                kit: { ...DEFAULT_KIT } },
+  { name: '밸런스',      desc: '어느 코스에서나 무난해요. 처음이라면 추천!',              kit: { motor: 'power',  gear: 'g42', bearing: 'b1150', tire: 'mid',  dia: 'd26', roller: 'a13', rlay: 'f2r4', plate: 'frp',    damper: 'side',   brake: 'b1',   body: 'std' , rheight: 'mid'} },
+  { name: '코너 특화',   desc: '구불구불한 코스에 좋아요', kit: { motor: 'atomic', gear: 'g37', bearing: 'b620', tire: 'soft', dia: 'd26', roller: 'a17', rlay: 'f2r4', plate: 'carbon', damper: 'rotary', brake: 'b1',   body: 'light' , rheight: 'mid'} },
+  { name: '점프 안정',   desc: '점프와 언덕이 많은 코스에 좋아요',          kit: { motor: 'atomic', gear: 'g42', bearing: 'b620', tire: 'mid',  dia: 'd26', roller: 'a17', rlay: 'f2r4', plate: 'frp',    damper: 'heavy',  brake: 'b2',   body: 'std' , rheight: 'low'} },
+  { name: '풀 스피드',   desc: '가장 빠르지만 코너에서 가끔 튕겨 나가요. 고수용!', kit: { motor: 'mach', gear: 'g42', bearing: 'b620', tire: 'hard', dia: 'd26', roller: 'a19', rlay: 'f2r4', plate: 'frp', damper: 'side', brake: 'b1', body: 'light' } },
 ];
 
 /* ---------------------------------------------------------------- 성능 계산 */

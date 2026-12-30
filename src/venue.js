@@ -150,12 +150,12 @@ export function createVenue(scene, renderer) {
   });
 
   const shell = new THREE.Group(); group.add(shell); const wipe = g => { while (g.children.length) g.children.pop().geometry.dispose(); };
-  let key = '', night = null;
+  let key = '', night = null; const rect = { x0: 0, x1: 0, z0: 0, z1: 0 };
 
   /** 코스가 차지하는 범위(월드)에 맞춰 경기장을 배치한다 */
   function layout(b) {
     const q = 40, x0 = Math.floor(b.x0 / q) * q - GAP, x1 = Math.ceil(b.x1 / q) * q + GAP, z0 = Math.floor(b.z0 / q) * q - GAP, z1 = Math.ceil(b.z1 / q) * q + GAP, k = [x0, x1, z0, z1].join();
-    if (k === key) return; key = k;
+    if (k === key) return; key = k; Object.assign(rect, { x0, x1, z0, z1 });
     const fx = (x1 - x0) / 2, fz = (z1 - z0) / 2, hx = fx + 250, hz = fz + 250, r = seeded(4321), m4 = new THREE.Matrix4(), qn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color();
     const put = (m, x, y, z, ry, sx, sy = sx, sz = sx) => m.setMatrixAt(m.count++, m4.compose(v.set(x, y, z), qn.setFromAxisAngle(up, ry), s3.set(sx, sy, sz)));
     group.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); wipe(shell); tile(plaza, hx * 2, hz * 2, 43.7); tile(grass, 7400, 7400, 74);
@@ -194,8 +194,8 @@ export function createVenue(scene, renderer) {
     if (on) { neonA.color.setHex(0x22d3c5).multiplyScalar(2.4); neonB.color.setHex(0x8a63f0).multiplyScalar(2.4); } else { neonA.color.setHex(0xf7f8ff); neonB.color.setHex(0xf7f8ff); }      // 낮에는 흰 마감, 밤에는 빛나는 띠
   }
   return {
-    group, layout, setNight, people, get lightDir() { return sky.lightDir; },
-    setQuality(q) { people.setQuality(q); flags.forEach(f => { f.castShadow = q > 1; }); },
+    group, layout, setNight, people, rect, get lightDir() { return sky.lightDir; },
+    setQuality(q) { people.setQuality(q); },      // 깃발·가로등은 키가 커서 그림자가 계산 범위를 벗어나 잘려 보이므로 그림자를 드리우지 않는다
     /** 광선이 닿은 곳이 주소가 걸린 광고면 { url, distance } */
     adAt(ray) {
       const h = ray.intersectObjects(shell.children.filter(o => o.userData.ad), false)[0]; if (!h || Math.abs(h.face.normal.z) < .5) return null;

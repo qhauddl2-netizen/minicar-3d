@@ -6,10 +6,10 @@ import { buildCar, STYLES } from './carmodel.js';
 export function createCarPreview(canvas) {
   let r = null, scene, cam, car = null, raf = 0, last = 0, yaw = .7, tilt = .42, drag = null, idle = 9, key = '';
   function init() {
-    r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio)); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true;
+    r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio)); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true;
     scene = new THREE.Scene(); const p = new THREE.PMREMGenerator(r); scene.environment = p.fromScene(new RoomEnvironment(), .04).texture; p.dispose(); scene.environmentIntensity = .7;
     const l = new THREE.DirectionalLight(0xffffff, 1.8); l.position.set(4, 9, 5); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); Object.assign(l.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); scene.add(l);
-    const f = new THREE.Mesh(new THREE.CircleGeometry(5.2, 48), new THREE.MeshStandardMaterial({ color: 0x1d2c55, roughness: .35, metalness: .3 })); f.rotation.x = -Math.PI / 2; f.position.y = -.01; f.receiveShadow = true; scene.add(f);
+    const f = new THREE.Mesh(new THREE.CircleGeometry(5.2, 48), new THREE.MeshStandardMaterial({ color: 0x5a71c4, roughness: .6 })); f.rotation.x = -Math.PI / 2; f.position.y = -.01; f.receiveShadow = true; scene.add(f);
     cam = new THREE.PerspectiveCamera(30, 1, .1, 60);
     canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => { if (!drag) return; yaw -= (e.clientX - drag.x) * .01; tilt = Math.max(.05, Math.min(1.35, tilt + (e.clientY - drag.y) * .008)); drag = { x: e.clientX, y: e.clientY }; idle = 0; });

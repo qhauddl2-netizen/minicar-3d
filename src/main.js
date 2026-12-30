@@ -5,17 +5,26 @@ import { PIECES, PRESETS, PRESET_LEVEL, ROAD_HALF, WALL_H, WALL_T, MM, K, FLIP, 
 import { mod8, rot, pinfo, endPos, worldPts, collides, neighborsOf, openConns, allConns, match, poseForAttach, traverse, newId, setIdBase, layoutFromSeq } from './layout.js';
 import { TIME_SCALE, CRASH_TIME, MOTORS, TIRES, makeCar, laneLatAt, laneLiftAt, LANE_LAT, BRIDGE_H, WALL } from './sim.js';
 import { backend, courseKey, rng, setSeedCourses, FIXED_ROOM } from './backend.js';
-import { KIT_PRESETS, DEFAULT_KIT, partOf, normalizeKit, encodeKit, deriveSpec, lockKit, unlocksAt, nextUnlock, GARAGE_UNLOCK } from './parts.js';
+import { KIT_PRESETS, DEFAULT_KIT, normalizeKit, encodeKit, deriveSpec, lockKit, unlocksAt, nextUnlock, GARAGE_UNLOCK } from './parts.js';
 import { laneChangerMesh } from './lanechanger.js';
 import { createGarage } from './garage.js';
-import { COUNT, readyState, greenDelay, botReaction, judge, readGo, readFalse, nextSeed, setGo, advanceCar } from './start.js';
+import { COUNT, readyState, greenDelay, botReaction, judge, readGo, readBatt, readFalse, nextSeed, setGo, advanceCar } from './start.js';
+import { BATT_LOW, CELLS, readBattery, canCharge, charge, settle, quit, addBolt, level, isEmpty } from './battery.js';
+import { createTears } from './tears.js';
+import { createSparks } from './sparks.js';
+import { renderPieceIcons, courseMap } from './pieceicons.js';
+import { cellsHtml, boltsHtml, soloHtml, goalText, chargeBtn } from './batteryui.js';
+import { planKids, kidAt, kidSpots } from './kids.js';
 import { buildCar, STYLES } from './carmodel.js';
 import { createVenue } from './venue.js';
+import { createAdBanner } from './adbanner.js';
+import { findSignSpot, signClear } from './signspot.js';
 import { checkerLogo } from './people.js';
 import { createQuality } from './quality.js';
+import { createFreeCam } from './freecam.js';
 import { createBroadcast, createRecorder } from './broadcast.js';
 import { initAudio, pauseAudio, engine, beep, sfx, setMuted, isMuted } from './audio.js';
-import { isApp, haptic, hapticEnabled, setHaptic, keepAwake, exitApp, bindApp } from './platform.js';
+import { isApp, haptic, hapticEnabled, setHaptic, keepAwake, exitApp, bindApp, hasAd, rewardAd } from './platform.js';
 
 const KMH = 0.5;
 const LAPS_FIXED = 3;                // 레이스는 항상 3바퀴 (랩 수 선택 없음)
@@ -33,6 +42,9 @@ const hexs = n => '#' + n.toString(16).padStart(6, '0');
  *  렌더러 / 씬
  * ==================================================================== */
 const canvas = $('game');
+/* 그림자는 차 둘레 네모 범위에서만 계산한다. 범위 끝에서 그림자가 칼로 자른 듯 끊기지 않도록 가장자리로 갈수록 옅게 한다 */
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace('return mix( 1.0, shadow, shadowIntensity );',
+  'vec2 shE = min( shadowCoord.xy, 1.0 - shadowCoord.xy ); return mix( 1.0, shadow, shadowIntensity * smoothstep( 0.0, 0.18, min( shE.x, shE.y ) ) );');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -49,7 +61,7 @@ scene.add(sun, sun.target);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.maxPolarAngle = Math.PI / 2.05; controls.minDistance = 15; controls.maxDistance = 900;
-controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }; controls.screenSpacePanning = false;      // 마우스 왼쪽 드래그(화면 이동)는 아래 '시점 조작'에서 직접 처리한다
 
 let quality = null;
 function resize() {
@@ -234,51 +246,10 @@ const pillars = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.62, 1,
 pillars.castShadow = true; pillars.count = 0; root.add(pillars);
 const gate = new THREE.Group(); root.add(gate); gate.visible = false;
 
-/* ---- 트랙 옆 입간판: "글로벌 유리 동탄점" ---- */
-const SIGN_TEXT = '글로벌 유리 동탄점', SIGN = { W: 32, H: 10, POST_H: 13, CY: 12 };
-const signCanvas = document.createElement('canvas'); signCanvas.width = 1024; signCanvas.height = 320;
-const signTex = new THREE.CanvasTexture(signCanvas); signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = maxAniso;
-function drawSign() {
-  const g = signCanvas.getContext('2d'), w = signCanvas.width, h = signCanvas.height, r = 36;
-  g.clearRect(0, 0, w, h);
-  const rr = (x, y, ww, hh, rad) => { g.beginPath(); g.moveTo(x + rad, y); g.arcTo(x + ww, y, x + ww, y + hh, rad); g.arcTo(x + ww, y + hh, x, y + hh, rad); g.arcTo(x, y + hh, x, y, rad); g.arcTo(x, y, x + ww, y, rad); g.closePath(); };
-  rr(0, 0, w, h, r); g.fillStyle = '#ffffff'; g.fill();                                           // 흰 테두리
-  rr(14, 14, w - 28, h - 28, r - 10); const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, '#2563eb'); bg.addColorStop(1, '#3b82f6'); g.fillStyle = bg; g.fill();
-  g.save(); rr(14, 14, w - 28, h - 28, r - 10); g.clip();                                         // 유리 느낌의 비스듬한 빛 줄무늬
-  g.fillStyle = 'rgba(255,255,255,.13)'; g.beginPath(); g.moveTo(150, 0); g.lineTo(330, 0); g.lineTo(150, h); g.lineTo(-30, h); g.fill();
-  g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.moveTo(380, 0); g.lineTo(430, 0); g.lineTo(250, h); g.lineTo(200, h); g.fill(); g.restore();
-  const face = '"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `800 100px ${face}`; const fit = Math.min(1, 840 / g.measureText(SIGN_TEXT).width);       // 글자 폭이 판을 넘지 않게
-  g.font = `800 ${Math.round(110 * fit)}px ${face}`;
-  g.fillStyle = '#ffffff'; g.fillText(SIGN_TEXT, w / 2, h / 2 + 6);
-  signTex.needsUpdate = true;
-}
-drawSign();
-if (document.fonts && document.fonts.load) document.fonts.load('800 100px "Noto Sans KR"', SIGN_TEXT).then(drawSign).catch(() => { });       // 글꼴이 로드되면 다시 그린다
-const sign = new THREE.Group(); root.add(sign); sign.visible = false;
-{
-  const face = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, alphaTest: 0.05 }), steel = new THREE.MeshStandardMaterial({ color: 0x343b5a, roughness: 0.55 });
-  const board = new THREE.Mesh(new THREE.BoxGeometry(SIGN.W, SIGN.H, 0.9), [steel, steel, steel, steel, face, face]);       // 앞뒤(±z) 양면에서 읽힌다
-  board.position.y = SIGN.CY; board.castShadow = true; sign.add(board);
-  for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, SIGN.CY + 1, 10), steel); post.position.set(sx * (SIGN.W / 2 - 3), (SIGN.CY + 1) / 2 - 1, 0); post.castShadow = true; sign.add(post); }
-}
+/* ---- 트랙 옆 현수막: "글로벌 유리 동탄점" ---- */
+const sign = createAdBanner('글로벌 유리 동탄점', maxAniso); root.add(sign); sign.visible = false;
 let signSpot = null;       // 트랙 좌표계에서 간판 자리 {x, z, yaw}
-/** 출발선 근처부터 트랙을 따라가며, 트랙 바깥쪽으로 띄운 자리 중 다른 구간과 겹치지 않는 곳을 고른다 */
-function placeSign(tr) {
-  let cx = 0, cz = 0; for (let i = 0; i < tr.n; i++) { cx += tr.X[i]; cz += tr.Z[i]; } cx /= tr.n; cz /= tr.n;
-  const HALF = SIGN.W / 2 + 2, OFF = ROAD_HALF + 0.7 + 24;
-  const clear = (x, z) => { let mn = 1e9; for (let i = 0; i < tr.n; i += 2) mn = Math.min(mn, Math.hypot(tr.X[i] - x, tr.Z[i] - z)); return mn; };
-  for (let s = 6; s < tr.Ltot; s += 10) {
-    const p = sampleAt(tr, s); if (isNaN(p.h)) continue;
-    const nx = p.tz, nz = -p.tx, out = Math.sign((p.x - cx) * nx + (p.z - cz) * nz) || 1;
-    for (const sg of [out, -out]) {
-      const x = p.x + nx * sg * OFF, z = p.z + nz * sg * OFF;
-      if (Math.min(clear(x, z), clear(x + p.tx * HALF, z + p.tz * HALF), clear(x - p.tx * HALF, z - p.tz * HALF)) >= 18) return { x, z, yaw: Math.atan2(-p.tz, p.tx), y: 0 };
-    }
-  }
-  return null;
-}
+function showSign(at) { sign.visible = !!at; if (at) { sign.position.set(at.x, at.y, at.z); sign.rotation.y = at.yaw; } }
 {
   const pm = new THREE.MeshStandardMaterial({ color: 0x7a4fe0, roughness: .45 });
   for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.2, 11, 1.2), pm); p.position.set(sx * (ROAD_HALF + 1.6), 5.5, 0); p.castShadow = true; gate.add(p); }
@@ -432,7 +403,7 @@ function arrowMesh() {
  * ==================================================================== */
 let pieces = [];
 let loop = { valid: false, reason: 'empty' };
-const E = { tool: 'select', armed: null, rot: 0, flipAttach: false, ghost: null, selId: null, drag: null, mouse: null, anchor: null, anchorMode: false, anchorPx: null, lastPx: null, hist: [], hi: -1 };
+const E = { armed: null, rot: 0, flipAttach: false, ghost: null, selId: null, drag: null, mouse: null, anchor: null, anchorMode: false, anchorPx: null, lastPx: null, hist: [], hi: -1 };
 let mode = 'build';
 /** 화면 상태: home(방 목록) | room(방). role: host(트랙 커스텀 가능) | guest(보기 전용) */
 const V = { screen: 'home', role: null, code: null, spin: false };
@@ -497,8 +468,8 @@ function applyBuilt() {
   if (showBuilt) {
     track = loop.track; buildBuiltMesh(track);
     root.position.set(loop.startPose.x, 0, loop.startPose.z); root.rotation.y = -loop.startPose.k * K;
-    signSpot = placeSign(track);
-    if (signSpot) { sign.position.set(signSpot.x, signSpot.y, signSpot.z); sign.rotation.y = signSpot.yaw; } sign.visible = !!signSpot;
+    signSpot = findSignSpot(track, kidSpots(track)) || findSignSpot(track);      // 아기가 다닐 수 있는 길을 모두 비켜선다. 그런 자리가 없으면 경기 시작 때 이번 판의 길만 다시 피한다
+    showSign(signSpot);
     root.updateMatrixWorld(); const wp = new THREE.Vector3(); layoutVenue(track.X.map((x, i) => { root.localToWorld(wp.set(x, 0, track.Z[i])); return [wp.x, wp.z]; }));
   } else {
     clearGroup(trackGroup); pillars.count = 0; gate.visible = false; sign.visible = false; signSpot = null;
@@ -536,18 +507,15 @@ function updateStatus() {
   statusKey = key;
 }
 function updateToolUI() {
-  $('tSelect').classList.toggle('on', E.tool === 'select' && !E.armed); $('tDelete').classList.toggle('on', E.tool === 'delete');
   [...$('pal').children].forEach(b => b.classList.toggle('on', b.dataset.type === palType(E.armed)));
   const sel = selected();
   const mob = matchMedia('(max-width:820px), (max-height:560px)').matches;
   $('modeInfo').textContent = mob
-    ? (E.armed ? `배치 중: ${PIECES[E.armed].label} — 놓을 곳을 탭 · 회전/반전 버튼`
-      : E.tool === 'delete' ? '지울 부품을 탭하세요'
-      : sel ? `선택됨: ${PIECES[sel.type].label} — 드래그로 이동 · 아래 버튼으로 회전/반전/삭제` : '')
+    ? (E.armed ? `배치 중: ${PIECES[E.armed].label} — 놓을 곳을 탭하세요`
+      : sel ? `선택됨: ${PIECES[sel.type].label} — 끌어서 옮길 수 있어요` : '')
     : E.armed ? `배치 중: ${PIECES[E.armed].label} — 클릭으로 놓기 · Z/X 회전 · F 반전 · Esc 취소`
-    : E.tool === 'delete' ? '삭제 도구: 지울 부품을 클릭하세요'
     : sel ? `선택됨: ${PIECES[sel.type].label} — 드래그 이동 · Z/X 회전 · F 반전 · Del 삭제` : '';
-  canvas.style.cursor = E.armed ? 'crosshair' : E.tool === 'delete' ? 'not-allowed' : 'default';
+  canvas.style.cursor = E.armed ? 'crosshair' : 'default';
 }
 
 function recompute(save = true) {
@@ -681,22 +649,23 @@ canvas.addEventListener('pointermove', ev => {
 /* ---- 광고판 링크: 끌지 않고 짧게 누르면 새 창으로 연다. 부품을 놓거나 지우는 중이면 동작하지 않고, 트랙에 가려진 광고도 눌리지 않는다 ---- */
 let adDown = null, adHover = false;
 function adUnder(ev) {
-  if (canEdit() && (E.armed || E.drag || E.tool === 'delete')) return null;
+  if (canEdit() && (E.armed || E.drag)) return null;
   groundPoint(ev); const ad = venue.adAt(ray); if (!ad) return null;
   const front = ray.intersectObjects([root, layoutGroup, ...vis.map(v => v.group)].filter(o => o.visible), true)[0];
   return front && front.distance < ad.distance ? null : ad.url;
 }
-canvas.addEventListener('pointerdown', ev => { adDown = ev.isPrimary && ev.button === 0 ? { x: ev.clientX, y: ev.clientY, t: performance.now(), url: adUnder(ev) } : null; }, true);
+canvas.addEventListener('pointerdown', ev => { adDown = ev.isPrimary && ev.button === 0 ? { x: ev.clientX, y: ev.clientY, t: performance.now(), kid: kidUnder(ev), url: adUnder(ev) } : null; }, true);
 canvas.addEventListener('click', ev => {
   const d = adDown; adDown = null;
-  if (d && d.url && performance.now() - d.t < 600 && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 10) window.open(d.url, '_blank', 'noopener,noreferrer');
+  if (!d || performance.now() - d.t > 600 || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 10) return;
+  if (d.kid >= 0) cheerKid(d.kid); else if (d.url) window.open(d.url, '_blank', 'noopener,noreferrer');
 });
 canvas.addEventListener('pointermove', ev => {
   if (ev.pointerType !== 'mouse' || ev.buttons) return;
-  const on = !!adUnder(ev), was = adHover; adHover = on;
+  const on = kidUnder(ev) >= 0 || !!adUnder(ev), was = adHover; adHover = on;
   if (on) canvas.style.cursor = 'pointer'; else if (was) { canvas.style.cursor = ''; updateToolUI(); }
 });
-canvas.addEventListener('pointerdown', () => { if (V.role === 'host') V.spin = false; }, true);
+canvas.addEventListener('pointerdown', () => { if (V.screen === 'room') V.spin = false; }, true);
 canvas.addEventListener('pointerdown', ev => {
   if (!canEdit() || ev.button !== 0) return;
   const touch = ev.pointerType === 'touch';
@@ -704,7 +673,6 @@ canvas.addEventListener('pointerdown', ev => {
   const m = groundPoint(ev); if (!m) return; E.mouse = m; E.lastPx = { x: ev.clientX, y: ev.clientY };
   if (E.armed) { if (touch) { tch.place = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; return; } updateGhost(); placeGhost(); return; }     // 터치는 손가락을 뗄 때 배치 (드래그면 회전)
   const p = pickPiece(m);
-  if (E.tool === 'delete') { if (p) { pieces = pieces.filter(q => q.id !== p.id); E.selId = null; commit(); } else if (touch) tch.cam = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; return; }
   E.selId = p ? p.id : null; updateSelection(); updateToolUI();
   if (!p && touch) tch.cam = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };           // 빈 땅을 드래그하면 카메라 회전
   if (p) { E.drag = { id: p.id, orig: cloneP(p), off: { x: p.x - m.x, z: p.z - m.z }, px: { x: ev.clientX, y: ev.clientY }, moved: false, bad: false }; canvas.setPointerCapture(ev.pointerId); }
@@ -749,11 +717,16 @@ const PAL_ORDER = ['straight', 'c45R', 'up', 'down', 'jump', 'lane', 'wave'];   
 const PAL_LABEL = { c45R: '45° 코너' };
 const palType = t => (t === 'c45L' ? 'c45R' : t === 'waveL' ? 'wave' : t);          // 반전된 코너도 같은 타일로 취급
 PAL_ORDER.forEach(type => {
-  const b = document.createElement('button'); b.className = 'pbtn'; b.dataset.type = type; b.innerHTML = icon(type) + `<span>${PAL_LABEL[type] || PIECES[type].label}</span>`;
+  const b = document.createElement('button'); b.className = 'pbtn'; b.dataset.type = type; b.innerHTML = `<i class="pic">${icon(type)}</i><span>${PAL_LABEL[type] || PIECES[type].label}</span>`;
   b.onclick = () => arm(palType(E.armed) === type ? null : type); $('pal').appendChild(b);
 });
+/** 선 그림을 실제 3D 부품 그림으로 바꾼다 (만들지 못하면 선 그림 그대로) */
+function paintPalette() {
+  const pics = renderPieceIcons(renderer, makePieceGroup, PAL_ORDER);
+  for (const b of $('pal').children) { const src = pics.get(b.dataset.type); if (src) b.querySelector('.pic').innerHTML = `<img src="${src}" alt="" draggable="false">${/^(up|down)$/.test(b.dataset.type) ? `<b class="${b.dataset.type}"></b>` : ''}`; }
+}
 function arm(type) {
-  E.armed = type; E.tool = 'select'; E.flipAttach = false; E.selId = null;
+  E.armed = type; E.flipAttach = false; E.selId = null;
   if (type) {
     const last = pieces[pieces.length - 1], opens = openConns(pieces);
     const pref = last ? (opens.find(c => c.pid === last.id && c.w === 'E') || opens.find(c => c.pid === last.id)) : null;
@@ -766,7 +739,7 @@ const FEATURED = ['2026년 윈터컵 코스'];
 const presetNames = [...FEATURED.filter(n => PRESETS[n]), ...Object.keys(PRESETS).filter(n => !FEATURED.includes(n))];
 const nFeat = FEATURED.filter(n => PRESETS[n]).length;
 presetNames.forEach((name, i) => {
-  const b = document.createElement('button'); b.className = 'btn preset'; b.textContent = name;
+  const b = document.createElement('button'); b.className = 'btn preset' + (i < nFeat ? ' feat' : ''); b.innerHTML = `${courseMap(PRESETS[name])}<span>${i < nFeat ? '<em>시즌 코스</em>' : ''}${name}<small>${'★'.repeat(PRESET_LEVEL[name] || 0)}</small></span>`;
   if (i < nFeat) b.style.gridColumn = 'span 3';                                 // 시즌 코스: 첫 줄 전체 폭 (이름이 길어도 잘리지 않게)
   else {
     const n = presetNames.length - nFeat, rest = n % 3, left = presetNames.length - i;   // 마지막 줄이 3칸을 못 채우면 남은 칸만큼 넓혀서 빈 곳이 없게
@@ -774,14 +747,29 @@ presetNames.forEach((name, i) => {
   }
   b.onclick = () => { pieces = layoutFromSeq(PRESETS[name]); E.selId = null; E.armed = null; E.anchorMode = false; commit(); fitCamera(false); }; $('presets').appendChild(b);
 });
-$('tSelect').onclick = () => { E.tool = 'select'; E.armed = null; E.anchorMode = false; recompute(false); };
-$('tDelete').onclick = () => { E.tool = 'delete'; E.armed = null; E.anchorMode = false; recompute(false); };
 $('bRotL').onclick = () => rotateKey(-1); $('bRotR').onclick = () => rotateKey(1);
 $('bFlip').onclick = () => flipKey(); $('bDel').onclick = deleteSelected;
+$('bCancel').onclick = () => { E.armed = null; E.anchorMode = false; recompute(false); };
 $('undo').onclick = () => undo(-1); $('redo').onclick = () => undo(1);
 $('clear').onclick = () => { if (!pieces.length) return; pieces = []; E.selId = null; E.anchorMode = false; commit(); };
 $('fit').onclick = () => fitCamera(true);
 
+/** 고른 부품(또는 휴대폰에서 놓기 전 미리보기) 바로 위에 회전·반전·삭제 버튼을 띄운다. 화면과 패널 밖으로 나가지 않는다 */
+const barV = new THREE.Vector3(), barR = new THREE.Vector3(), coarse = matchMedia('(pointer:coarse)');
+function placePieceBar() {
+  const bar = $('pieceBar'), mob = mqMobile.matches, gh = E.armed && E.ghost && E.anchorMode && (mob || coarse.matches) ? E.ghost : null;
+  const p = !canEdit() || (E.drag && E.drag.moved) ? null : E.armed ? gh && candidate(gh.type, gh.pose) : selected();
+  bar.classList.toggle('hide', !p); if (!p) return;
+  $('bFlip').hidden = !FLIP[p.type]; $('bDel').hidden = !!gh; $('bCancel').hidden = !gh; $('bRotL').hidden = !!gh; $('bRotRt').textContent = gh ? '회전' : '우회전';      // 이어 붙일 때의 회전은 앞뒤 뒤집기 하나뿐이다
+  const y = gh ? ghostRoot.position.y : pieceY.get(p.id) || 0, px = v => { v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+  let y0 = 1e9, y1 = -1e9, sx = 0; const w = worldPts(p); for (const q of w) { const [a, b] = px(barV.set(q.x, y, q.z)); sx += a / w.length; y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
+  const c = centroid(p), [ax] = px(barV.set(c.x, y, c.z)), [bx] = px(barR.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(ROAD_HALF).add(barV.set(c.x, y, c.z))), pad = Math.abs(bx - ax) + 12;
+  const bw = bar.offsetWidth, bh = bar.offsetHeight, seen = el => el.offsetParent !== null || getComputedStyle(el).display !== 'none', rc = id => $(id).getBoundingClientRect();
+  const lo = !mob && seen($('left')) ? rc('left').right + 8 : 8, hi = !mob && seen($('right')) ? rc('right').left - 8 : innerWidth - 8;
+  let bot = innerHeight - 8; if (mob) for (const id of ['mobBottom', 'left', 'right', 'presetBtn']) if (seen($(id)) && rc(id).height) bot = Math.min(bot, rc(id).top - 8);
+  let top = y0 - pad - bh; if (top < 8) top = y1 + pad;
+  bar.style.transform = `translate(${Math.round(Math.max(lo, Math.min(hi - bw, sx - bw / 2)))}px,${Math.round(Math.max(8, Math.min(bot - bh, top)))}px)`;
+}
 function rotateKey(d) {
   if (E.armed) { const g = E.ghost; if (g && g.snapped) E.flipAttach = !E.flipAttach; else E.rot = mod8(E.rot + d); updateGhost(); }
   else rotateSelected(d);
@@ -824,6 +812,7 @@ function updateParticles(dt) {
 /* ====================================================================
  *  차량 비주얼 / 세팅
  * ==================================================================== */
+const sparks = createSparks(scene);
 let ready = false;
 const blobMat = new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 class CarVis {
@@ -906,6 +895,53 @@ function openGarage(btn) {
   toast(`레이스 ${GARAGE_UNLOCK}회 완주 후 풀려요 (앞으로 ${GARAGE_UNLOCK - races}회)`);
   if (btn) { btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake'); }
 }
+/* ---- 배터리: 5칸, 한 판에 1칸. 번개 1개로 가득 충전. 커스텀이 열리기 전에는 닳지 않는다 ---- */
+let battery = readBattery(store.get('mini4wd.batt', null)), earned = null;      // earned: 이번 판의 결과 { solo, first, got } (결과 화면용)
+const setBattery = q => { battery = q; store.set('mini4wd.batt', q); };
+/* 달리는 동안 켜 두는 표시. 새로고침하거나 앱을 꺼서 나가도 다음에 열 때 중간에 나간 것으로 센다 */
+const setRunning = on => store.set('mini4wd.run', on);
+if (store.get('mini4wd.run', false)) { setBattery(quit(battery)); setRunning(false); }
+const myCharge = () => (garageLocked() ? 1000 : Math.round(level(battery) * 1000));
+/** 번개 1개를 써서 가득 채운다 */
+function chargeBattery() {
+  if (!canCharge(battery)) return false;
+  setBattery(charge(battery)); chargeFx(); return true;
+}
+/** 칸이 하나씩 차오르는 소리와 진동 */
+function chargeFx() {
+  renderMyCar(); for (let i = 0; i < CELLS; i++) setTimeout(() => sfx.cell(i), 120 + i * 150); setTimeout(() => { sfx.charged(); haptic('heavy'); }, 120 + CELLS * 150);
+}
+/** 광고를 끝까지 보면 번개 1개. 받았으면 true */
+let adBusy = false;
+async function adBolt() {
+  if (adBusy) return false; adBusy = true; soundPause(true); $('joinText').textContent = '광고를 불러오는 중입니다'; $('joinWait').classList.remove('hide');
+  let r; try { r = await rewardAd(); } finally { adBusy = false; soundPause(false); $('joinWait').classList.add('hide'); }
+  if (r !== 'done') { toast(r === 'closed' ? '광고를 끝까지 보면 번개를 받아요' : '지금은 볼 수 있는 광고가 없어요. 잠시 뒤 다시 눌러 주세요'); return false; }
+  setBattery(addBolt(battery)); renderMyCar(); sfx.bolt(3); haptic('medium'); toast('⚡ 번개 1개를 받았어요!'); return true;
+}
+let battTold = false, battPopT = 0;
+function battPop(title, sub) {
+  const el = $('battPop'); el.innerHTML = `<b>${title}</b><span>${sub}</span><i></i>`; el.classList.remove('hide'); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  clearTimeout(battPopT); battPopT = setTimeout(hideBattPop, 5000);
+}
+function hideBattPop() { clearTimeout(battPopT); $('battPop').classList.add('hide'); }
+/** 경기 중 내 배터리가 거의 바닥나면 한 번 알린다 */
+function trackBattery() {
+  const c = cars[meIdx]; if (!c || resultShown || battTold || garageLocked() || c.finished || c.charge > BATT_LOW) return;
+  battTold = true;
+  const how = battery.z ? '이 판을 마치고 [충전하기]를 눌러 주세요' : '번개 ⚡를 얻으면 충전할 수 있어요';
+  if (isEmpty(c)) battPop('🪫 배터리가 1%라 아주 느리게 달려요', how); else battPop('🔋 배터리가 거의 없어요', how);
+}
+/** 결과 화면의 번개와 배터리. fresh 면 방금 번개를 받은 연출 */
+function renderResBatt(fresh = earned && earned.got) {
+  const el = $('resBatt'); el.classList.toggle('hide', !earned); if (!earned) return;
+  el.innerHTML = `${boltsHtml(battery.z, fresh)}<div class="bt-goal">${fresh ? `<b>${earned.first ? '1등! ' : earned.solo && earned.got ? '혼자 5판 완주! ' : ''}번개 1개 획득!</b>` : goalText(battery)}</div>${earned.solo ? soloHtml(battery.s) : ''}<div class="bt-line">배터리 ${cellsHtml(battery.c)}</div>${chargeBtn(battery, hasAd())}`;
+}
+$('resBatt').addEventListener('click', async e => {
+  if (e.target.closest('[data-ad]')) { if (await adBolt()) { earned = { ...earned, first: false, got: false }; renderResBatt(true); } return; }
+  if (!e.target.closest('[data-charge]') || !chargeBattery()) return;
+  $('resBatt').innerHTML = `<div class="bt-done">충전 완료!</div>${cellsHtml(CELLS, true)}<div class="bt-goal">다시 최고 속도로 달릴 수 있어요</div>`;
+});
 const myPayload = () => ({ motor: myKit.motor, tire: myKit.tire, kit: encodeKit(myKit) });
 function setMyKit(k) {
   myKit = normalizeKit(k); store.set('mini4wd.kit', myKit); renderMyCar();
@@ -917,15 +953,15 @@ const garage = createGarage({
   getRaces: () => races,
   onOpen: () => { store.set('mini4wd.racesSeen', races); updateUnlockDot(); },
   onApply: setMyKit,
+  getBattery: () => battery,
+  onCharge: chargeBattery,
+  onAd: adBolt,
+  hasAd,
   getCourse: () => (loop.valid ? { track: loop.track, name: V.screen === 'room' ? '이 방의 코스' : '현재 코스' } : null),
 });
 function renderMyCar() {
-  const sp = deriveSpec(myKit), P = k => partOf(myKit, k);
-  $('myCar').innerHTML = `<div class="hd"><span class="dot" style="background:${hexs(STYLES[0].main)}"></span>🙋 내 미니카<button class="btn blue mini ${garageLocked() ? 'locked' : ''}" id="myCarEdit" title="${garageLocked() ? `레이스 ${GARAGE_UNLOCK}회 완주후 풀림` : ''}">${garageLocked() ? '🔒' : '🔧'} 커스텀</button></div>
-    <div class="kitline"><b>${P('motor').name}</b> · ${P('gear').name.split(' ')[0]} · ${P('tire').name} ${P('dia').mm}mm</div>
-    <div class="kitline">${P('roller').name} ×${P('rlay').n} · ${P('plate').name}</div>
-    <div class="kitline">${P('damper').id === 'none' ? '매스댐퍼 없음' : P('damper').name} · ${P('brake').id === 'none' ? '브레이크 없음' : P('brake').name}</div>
-    <div class="st">최고 ${(sp.vmax * KMH).toFixed(1)}km/h · 전폭 ${sp.width}mm · ${Math.round(sp.mass)}g</div>`;
+  $('myCar').innerHTML = `<div class="hd"><span class="dot" style="background:${hexs(STYLES[0].main)}"></span>🙋 내 미니카<button class="btn blue mini ${garageLocked() ? 'locked' : ''}" id="myCarEdit" title="${garageLocked() ? `레이스 ${GARAGE_UNLOCK}회 완주후 풀림` : ''}">${garageLocked() ? '🔒' : '🔧'} 커스텀</button></div>${garageLocked() ? '' : `<div class="mybatt"><span>배터리</span>${cellsHtml(battery.c)}${boltsHtml(battery.z)}</div>${chargeBtn(battery, hasAd())}`}`;
+  $('myCar').querySelectorAll('[data-charge],[data-ad]').forEach(b => { b.onclick = () => { if (b.dataset.ad) adBolt(); else if (chargeBattery()) toast('충전 완료! 다시 최고 속도로 달려요'); }; });
   $('myCarEdit').onclick = () => openGarage($('myCarEdit'));
 }
 $('carSetup').onclick = () => openGarage($('carSetup'));
@@ -948,6 +984,67 @@ const camOff = new THREE.Vector3(); let camOffOk = false;
 function ranking() {
   return [...cars].sort((a, b) => { if (a.finished && b.finished) return a.finishTime - b.finishTime; if (a.finished) return -1; if (b.finished) return 1; return b.s - a.s; });
 }
+/* ---- 아기 난입: 계획과 판정은 kids.js, 여기서는 화면과 알림만 ---- */
+let kidPlan = null, kidSaid = 0; const kidHop = [0, 0, 0], kidHit = [0, 0, 0], KID_HOME = 1, HUG = { y: 11.2, z: 6.2, stand: 5.8, in: 10, d: 30 };      // 안긴 높이 · 안은 사람과의 거리 · 발판 높이 · 펜스 안쪽으로 내려놓는 거리 · 내려놓는 데 걸리는 시간(걷는 거리로)
+ scene.add(venue.people.kids);
+/* 표정 연출: 부딪히면 CRY 초(시뮬레이션) 동안 울고, 누르면 JOY 초 동안 웃으며 폴짝폴짝 뛴다. 누른 사람의 화면에서만 보이고 경기에는 영향이 없다 */
+const CRY = 3.2 * TIME_SCALE, JOY = 2.6, kidCryAt = [], kidJoy = [0, 0, 0], kidWet = [false, false, false], kidPos = [0, 1, 2].map(() => new THREE.Vector3()), tears = createTears(scene), sweat = createTears(scene, 4);
+const kidSeg = [new THREE.Vector3(), new THREE.Vector3()];
+/** 지금 가리키는 곳의 아기 번호 (없으면 -1). 작은 화면에서도 누르기 쉽게 몸보다 조금 넓게 잡는다 */
+function kidUnder(ev) {
+  if (canEdit() && (E.armed || E.drag)) return -1; groundPoint(ev); let best = -1, bd = 1e9;
+  kidPos.forEach((p, i) => { const d = p.distanceTo(camera.position), r = 5 + d * .012; if (d < bd && ray.ray.distanceSqToSegment(kidSeg[0].copy(p).setY(p.y + 2), kidSeg[1].copy(p).setY(p.y + 11)) < r * r) { bd = d; best = i; } });
+  return best;
+}
+function cheerKid(i) { kidJoy[i] = JOY; kidPlan && kidPlan.visits.forEach((v, n) => { if (v.kid === i) kidCryAt[n] = null; }); initAudio(); sfx.giggle(1); haptic('light'); }
+/** 표정과 뛰기를 더해 아기를 세운다. 웃거나 울 때는 얼굴이 보이도록 화면 쪽으로 돌아선다 */
+function setKid(i, dt, x, y, z, ry, w, lean, cry, hug = 0) {      // hug: 안긴 정도(1 이면 품 안)
+  const joy = kidJoy[i] = Math.max(0, kidJoy[i] - dt), m = joy ? 1 : cry ? 2 : 0;
+  if (m && !hug) { ry = Math.atan2(camera.position.x - x, camera.position.z - z); w = joy ? 0 : w; }
+  if (joy) { const k = (JOY - joy) * 2.3 % 1; y += 4 * k * (1 - k) * (hug ? 1.6 : 5) * Math.min(1, joy * 3); lean = mode === 'build' ? -.3 : -.1; }
+  if (m === 2) { const T = performance.now() / 1000; lean += Math.sin(T * 24) * .035 - .08; if (!kidWet[i]) tears.burst(x, y + 9, z); tears.spray(x, y + 9.3, z, ry, dt); }
+  kidWet[i] = m === 2; kidPos[i].set(x, y, z); venue.people.setKid(i, x, y, z, ry, w, lean, m);
+}
+/** 이 자리에서 바깥으로 곧장 갔을 때 펜스까지의 거리 */
+function kidHome(sp) {
+  const r = venue.rect, tx = Math.abs(sp.nx) < 1e-6 ? 1e9 : ((sp.nx > 0 ? r.x1 : r.x0) - sp.x) / sp.nx, tz = Math.abs(sp.nz) < 1e-6 ? 1e9 : ((sp.nz > 0 ? r.z1 : r.z0) - sp.z) / sp.nz;
+  return Math.max(ROAD_HALF + 16, Math.min(tx, tz) - KID_HOME);
+}
+/** 펜스 바깥에서 아기를 안은 관중을 세우고, 안긴 아기의 자리를 kidIn 에 담는다. (x, z) 는 펜스 바로 위, ry 는 트랙 쪽 */
+const kidIn = { x: 0, z: 0 }, fretT = [0, 2, 4];
+function setHolder(i, x, z, ry, sway, hold, lean, ...fret) {
+  const hx = x - Math.sin(ry) * HUG.z, hz = z - Math.cos(ry) * HUG.z; venue.people.setHolder(i, hx, HUG.stand, hz, ry + sway, hold, lean, ...fret); kidIn.x = hx + Math.sin(ry + sway) * HUG.z; kidIn.z = hz + Math.cos(ry + sway) * HUG.z;
+}
+const ease = (a, b, x) => { x = clampN((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+function poseKids(dt) {
+  tears.tick(dt); sweat.tick(dt); const plan = mode === 'build' ? null : kidPlan, t = replay ? rec.clock : raceT;
+  for (let i = 0; i < 3; i++) {
+    const sp = plan && plan.spots[i];
+    if (!sp) {      // 편집·대기 화면(또는 들어올 자리가 없는 코스): 펜스 너머에서 안겨 구경한다
+      const r = venue.rect, f = [.22, .7, .45][i], T = performance.now() / 1000 + i * 2; const x = i === 2 ? r.x1 - KID_HOME : r.x0 + (r.x1 - r.x0) * f, z = i === 2 ? r.z0 + (r.z1 - r.z0) * f : r.z0 + KID_HOME;
+      const face = i === 2 ? -Math.PI / 2 : 0, sway = Math.sin(T * 1.5) * .09; setHolder(i, x, z, face, sway, true, 0);
+      setKid(i, dt, kidIn.x, HUG.y, kidIn.z, face + sway, 0, 0, false, 1); continue;
+    }
+    const home = kidHome(sp), floor = home - HUG.in, k = kidAt(plan, i, t, floor + HUG.d), a = Math.abs(k.out);
+    const cry = plan.visits.some((v, n) => v.kid === i && kidCryAt[n] != null && t >= kidCryAt[n] && t < kidCryAt[n] + CRY);
+    // 걷기 전후: 펜스 위로 넘긴 다음(u .0~.55) 안쪽 바닥에 내려놓는다(u .35~1). 돌아올 때는 거꾸로
+    const u = k.visit < 0 ? 0 : Math.min(1, (floor + HUG.d - k.out) / HUG.d), hug = 1 - ease(.35, 1, u), inward = Math.atan2(-sp.nx, -sp.nz), T = performance.now() / 1000 + i * 2, sway = u ? 0 : Math.sin(T * 1.5) * .09;
+    const fret = ease(.6, 1, u), F = fretT[i] += dt * (cry ? 1.6 : 1);      // 아기를 내려놓은 동안 땀을 흘리며 이리 오라고 손짓한다. 아기가 울면 몸을 더 내민다
+    setHolder(i, sp.x + sp.nx * home, sp.z + sp.nz * home, inward, sway, u < .6, Math.sin(Math.min(1, u / .95) * Math.PI) * .32 + fret * ((cry ? .2 : .15) + Math.sin(F * 1.8) * .03), Math.sin(F * 1.1) * .6 * fret, Math.sin(F * .9) * .08 * fret);
+    if (fret > .5) sweat.sweat(sp.x + sp.nx * (home + HUG.z - 4), HUG.stand + 23.5, sp.z + sp.nz * (home + HUG.z - 4), inward, dt);
+    const out = u < 1 ? home - HUG.in * ease(0, .55, u) : k.out, x = u ? sp.x + sp.nx * out : kidIn.x, z = u ? sp.z + sp.nz * out : kidIn.z;
+    // 트랙 벽과 칸막이(약 5cm)는 폴짝 넘어 들어간다
+    const edge = Math.min(Math.abs(a - ROAD_HALF), Math.abs(a - DIV_LAT)), step = edge < 2 ? Math.cos(edge / 2 * Math.PI / 2) * (WALL_H + 0.5) : 0;
+    // 이미 건드린 차가 발밑을 지나갈 때는 깡충 뛰어 비켜 준다
+    let near = false; if (!replay) cars.forEach((c, j) => { const g = vis[j].group.position; if (k.visit >= 0 && (c.kidMask >> k.visit & 1) && Math.hypot(g.x - x, g.z - z) < 7) near = true; });
+    kidHop[i] += ((near ? 1 : 0) - kidHop[i]) * Math.min(1, dt * (near ? 16 : 7)); kidHit[i] = Math.max(0, kidHit[i] - dt * 1.6);
+    const ry = inward + (k.dir < 0 ? Math.PI * (1 - hug) : 0);
+    setKid(i, dt, x, step + kidHop[i] * 4.6 + HUG.y * hug, z, k.visit < 0 ? ry + sway : k.dir ? ry : ry + Math.sin(t * 1.6) * .7, k.dir && u === 1 ? 1 : 0, -Math.sin(kidHit[i] * Math.PI) * .35, cry, hug > .3 ? hug : 0);
+  }
+  if (plan && mode === 'race' && !resultShown) plan.visits.forEach((v, n) => {      // 들어오기 조금 전에 알린다
+    if (kidSaid >> n & 1 || raceT < v.t - 1.1 * TIME_SCALE) return; kidSaid |= 1 << n; if (raceT < v.t) { say('👶 아기가 트랙으로 들어와요!', '#ffd36b'); sfx.giggle(.7); }
+  });
+}
 function say(text, color = '#fff') { const m = $('msg'); m.textContent = text; m.style.color = color; msgT = 2.6; }
 
 /* roster: 레이스 참가자 목록. [{ name, motor, tire, lane(0~2), speedMul }] — 0번이 "나" (색/단축키 1번) */
@@ -956,32 +1053,36 @@ function startRace(opts) {
   if (!ready || !loop.valid) return;
   if (opts && opts.roster) roomRoster = { list: opts.roster, laps: opts.laps, seed: opts.seed || 1 };     // 경기종료 때까지 이번 경기의 참가자 목록 유지
   if (!roomRoster) return;
-  initAudio(); garage.close(); keepAwake(true);
+  setStarting(false); initAudio(); garage.close(); keepAwake(true);
   roster = roomRoster.list; LAPS = LAPS_FIXED;
   if (!track) { track = loop.track; buildBuiltMesh(track); }
   vis.forEach(v => v.dispose()); vis = []; cars = [];
   roster.forEach((r, i) => { const kit = normalizeKit(r.kit || { motor: r.motor, tire: r.tire }), c = makeCar({ kit, seed: r.seed || i + 1 }, LANES[r.lane], r.name, i); c.speedMul = r.speedMul; c.s = 0; c.laps = 0; c.uid = r.uid; if (!r.uid || r.bot) setGo(c, botReaction(((r.seed || i + 1) ^ roomRoster.seed) >>> 0)); cars.push(c); vis.push(new CarVis(STYLES[i], kit)); });     // 출발선에서 시작 (GO 와 함께 초기 속도를 받는다)
+  kidPlan = planKids(track, roomRoster.seed, LAPS); kidSaid = 0; kidHop.fill(0); kidHit.fill(0); kidCryAt.length = 0; kidJoy.fill(0); cars.forEach(c => { c.kids = kidPlan; });
+  showSign(signSpot && (signClear(signSpot, kidPlan.spots) ? signSpot : findSignSpot(track, kidPlan.spots)));      // 끝내 비킬 자리가 없는 코스에서는 경기 동안 현수막을 치운다
   greenOff = false; mode = 'countdown'; counting = false; readyAt = 0; readyText = ''; countT = -1; raceT = 0; lastCount = 4; finishAt = 0; resultShown = false; selCar = 0;
   $('editor').classList.add('hide'); $('home').classList.add('hide'); $('race').classList.remove('hide'); $('camMenu').classList.add('hide'); $('result').classList.add('hide'); $('toast').classList.add('hide');
   $('msg').textContent = ''; $('center').textContent = ''; syncView();
-  controls.enabled = false; controls.autoRotate = false; camMode = 0; resetLook(); controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE; controls.touches.ONE = THREE.TOUCH.ROTATE;
+  controls.enabled = false; controls.autoRotate = false; camMode = 0; resetLook(); controls.touches.ONE = THREE.TOUCH.ROTATE;
   root.position.set(0, 0, 0); root.rotation.y = 0;               // 레이스는 트랙 좌표계 그대로
   layoutGroup.visible = false; markerGroup.visible = false; selMesh.visible = false; ghostRoot.visible = ghostHi.visible = false;
   raceSeed = roomRoster.seed; if (!(opts && opts.again)) { baseSeed = raceSeed; } greenAt = COUNT + greenDelay(raceSeed); greenPerf = 0; holding = released = false; reaction = null;
   meIdx = V.role === 'spectator' ? -1 : cars.findIndex(c => c.uid && c.uid === backend.userSync().uid);
+  if (meIdx >= 0) cars[meIdx].charge = cars[meIdx].charge0 = myCharge() / 1000;
+  setRunning(false); battTold = false; earned = null; hideBattPop(); trackBattery();
   if (document.activeElement) document.activeElement.blur();
   layoutVenue(track.X.map((x, i) => [x, track.Z[i]]));
   cast = createBroadcast(track, ROAD_HALF); rec = createRecorder(cars.length); replay = null; $('replayTag').classList.add('hide');
   startUI(); if (meIdx < 0) say('선수들이 출발을 준비하고 있어요'); if (roomSnap) applyGo(roomSnap);
   poseCars(0); camH = Math.atan2(track.DX[0], track.DZ[0]); camera.fov = 58; camera.updateProjectionMatrix(); setCamMode(0);
   const lastCam = store.get(CAM_KEY, 0);                      // 마지막에 고른 카메라 버튼을 한 번 더 눌러 준다
-  if (lastCam) { const b = document.querySelector(`.camb[data-m="${lastCam}"]`); if (b) b.click(); }
+  if (lastCam && lastCam !== 3) { const b = document.querySelector(`.camb[data-m="${lastCam}"]`); if (b) b.click(); }
 }
 let pendingClose = false;
 /* ---- 출발 신호와 손 놓기 ---- */
 function startUI() {
-  const yellow = countT >= COUNT, on = mode === 'countdown' || (mode === 'race' && !resultShown && (!greenOff || (meIdx >= 0 && !released))); document.body.classList.toggle('lit', on);
-  $('lights').classList.toggle('hide', !on); $('lights').className = 'hud' + (on ? '' : ' hide') + (greenPerf ? ' green' : yellow ? ' yellow' : ' red');
+  const left = counting ? COUNT - countT : 9, on = mode === 'countdown' || (mode === 'race' && !resultShown && (!greenOff || (meIdx >= 0 && !released))); document.body.classList.toggle('lit', on);
+  $('lights').classList.toggle('hide', !on); $('lights').className = 'hud' + (on ? '' : ' hide') + (greenPerf ? ' green' : left <= 0 ? ' yellow soon' : left <= 1 ? ' yellow' : left <= 2 ? ' red' : '');      // 숫자 3 = 꺼짐, 2 = 빨강, 1 = 노랑. 숫자가 끝나면 노랑이 깜빡이다가 초록
   const b = $('holdBtn'), show = meIdx >= 0 && !released && !resultShown; b.classList.toggle('hide', !show); const wait = readyAt && !counting; b.classList.toggle('held', holding || !!wait); b.classList.toggle('go', !!greenPerf);
   if (show) b.innerHTML = greenPerf ? (holding ? '<b>지금 떼세요!</b>' : '<b>출발하기!</b><small>지금 누르세요</small>') : wait ? `<b>기다리는 중… ${readyText}</b><small>모두 준비하면 카운트다운이 시작돼요</small>` : holding ? '<b>준비 완료!</b><small>초록불이 켜지면 손을 떼세요</small>' : counting ? '<b>초록불에 누르세요!</b><small>또는 지금부터 누르고 있다가 초록불에 떼기</small>' : '<b>출발 준비</b><small>누르면 카운트다운 시작' + (matchMedia('(pointer:coarse)').matches ? '' : ' · 스페이스') + '</small>';
 }
@@ -990,19 +1091,20 @@ function grab() {
   if (mode === 'build' || released || meIdx < 0 || replay || resultShown) return;
   if (greenPerf) { letGo(performance.now()); return; }      // 잡지 않고 있었다면 초록불 뒤 누르는 순간 출발
   holding = true; sfx.grab(); haptic('light');
-  if (!counting && !readyAt) { readyAt = Math.round(backend.now()); if (V.code) backend.sendGo(V.code, { s: raceSeed, p: readyAt }); checkReady(); }      // 준비를 누르면 카운트다운이 시작된다
+  if (!counting && !readyAt) { readyAt = Math.round(backend.now()); if (V.code) backend.sendGo(V.code, { s: raceSeed, p: readyAt, b: Math.round(cars[meIdx].charge0 * 1000) }); checkReady(); }      // 준비를 누르면 카운트다운이 시작된다
   startUI();
 }
 function letGo(at) {
   if (released || meIdx < 0 || mode === 'build' || resultShown) return;
   if (!holding && !greenPerf) return;
-  if (!greenPerf && countT < COUNT) { holding = false; startUI(); return; }      // 3·2·1 이 끝나기 전에 손을 떼는 건 괜찮다. 노란불에서 떼면 부정 출발
+  if (!greenPerf && countT < COUNT) { holding = false; startUI(); return; }      // 3·2·1 이 끝나기 전에 손을 떼는 건 괜찮다. 노란불이 깜빡일 때 떼면 부정 출발
   const j = judge(greenPerf ? at - greenPerf : -1);
   if (j.grade === 'false') {
     const s = raceSeed; restartRound(null); if (V.code) backend.sendGo(V.code, { s, f: 1 }); return;
   }
   haptic('medium'); released = true; holding = false; reaction = j; raceT = Math.max(raceT, j.r / 1000 * TIME_SCALE);      // 창을 내려 두었다 와도 놓는 즉시 출발
-  setGo(cars[meIdx], j.r); if (V.code) backend.sendGo(V.code, { s: raceSeed, r: j.r, p: readyAt });
+  if (!garageLocked()) setRunning(true);
+  setGo(cars[meIdx], j.r); if (V.code) backend.sendGo(V.code, { s: raceSeed, r: j.r, p: readyAt, b: Math.round(cars[meIdx].charge0 * 1000) });
   say(`${j.label} · ${(j.r / 1000).toFixed(3)}초`, { perfect: '#6dffa8', good: '#9be7ff', late: '#ffd36b' }[j.grade] || '#ff8d8d'); startUI();
 }
 {
@@ -1035,7 +1137,7 @@ function applyGo(snap) {
     if (i === meIdx || !c.uid) return;
     const p = snap.players.find(q => q.uid === c.uid), g = readGo(p, raceSeed); if (g == null || p.bot) return;
     const late = c.t != null, r0 = roster[i];
-    if (setGo(c, g, () => makeCar({ kit: normalizeKit(r0.kit || { motor: r0.motor, tire: r0.tire }), seed: r0.seed || i + 1 }, LANES[r0.lane], r0.name, i)) && late) advanceCar(c, track, raceT, LAPS, 1e6, null);
+    if (setGo(c, g, () => makeCar({ kit: normalizeKit(r0.kit || { motor: r0.motor, tire: r0.tire }), seed: r0.seed || i + 1 }, LANES[r0.lane], r0.name, i), readBatt(p, raceSeed)) && late) advanceCar(c, track, raceT, LAPS, 1e6, null);
   });
 }
 /** 경기 한 프레임: 모든 차를 각자의 시계로 raceT 까지 진행 */
@@ -1047,10 +1149,12 @@ function raceTick(real) {
     advanceCar(c, track, raceT, LAPS, max, x => { if (x.events.length) handleEvents(x, i, quiet); });
   });
   if (!greenOff && sec > 1.1) { greenOff = true; $('center').textContent = ''; startUI(); }
+  trackBattery();
   if (!resultShown && (cars.every(c => c.finished) || (finishAt && raceT - finishAt > 8 * TIME_SCALE))) finishRace();
 }
 /** 기록 저장을 먼저 끝내고, 하이라이트를 보여 준 뒤 결과를 띄운다 */
 function finishRace() {
+  if (leaveAsk) closeModal(); setRunning(false);
   resultShown = true; startUI(); countRace(); submitMyRecord(); venue.cheer(2.5);
   const clips = rec.clips(selCar, ranking()[0].colorIdx); if (!clips.length) { showResult(); return; }
   replay = { clips, i: -1, fov: camera.fov }; nextClip();
@@ -1060,7 +1164,7 @@ function nextClip() {
   $('msg').textContent = ''; msgT = 0; $('spd').classList.add('hide');
   rec.start(c); cast.reset(); replay.snap = true; $('replayTag').querySelector('b').textContent = c.label; $('replayTag').classList.remove('hide');
 }
-function endReplay() { if (!replay) return; replay = null; $('replayTag').classList.add('hide'); $('spd').classList.remove('hide'); poseCars(0); setCamMode(camMode); showResult(); }
+function endReplay() { if (!replay) return; replay = null; $('replayTag').classList.add('hide'); $('spd').classList.remove('hide'); poseCars(0); setCamMode(camMode, true); showResult(); }
 $('replaySkip').onclick = endReplay;
 function replayTick(dt) {
   const groups = vis.map(v => v.group), c = replay.clips[replay.i];
@@ -1068,13 +1172,27 @@ function replayTick(dt) {
   vis.forEach(v => { v.model.visible = true; v.blob.visible = false; v.marker.visible = false; v.car.wheels.forEach(w => { w.rotation.x += dt * 14; }); });
   cast.view(camera, groups[c.car].position, dt, replay.snap, portraitK()); replay.snap = false;
 }
+/** 내가 달리는 중인가 (출발했고 아직 결과가 나오지 않았다) */
+const racing = () => mode === 'race' && meIdx >= 0 && released && !resultShown;
+let leaveAsk = false;
+/** 경기에서 나가기: 달리는 중이면 잃는 것을 먼저 알리고, 내가 이미 골인했으면 결과를 바로 보여 준다 */
+function askLeave() {
+  if (mode === 'build' || leaveAsk) return; if (!racing()) { toEditor(); return; }
+  if (cars[meIdx].finished) { finishRace(); return; }
+  const text = garageLocked() ? '지금 나가면 이번 기록은 저장되지 않아요.'
+    : battery.c ? '지금 나가면 배터리 1칸이 줄고, 번개 ⚡는 받을 수 없어요.' : '지금 나가면 번개 ⚡를 받을 수 없어요.';
+  confirmBox('경기를 그만둘까요?', text, '그만두기', () => { if (mode !== 'build') toEditor(); }, '계속 달리기');
+  leaveAsk = true; modalCleanup = () => { leaveAsk = false; }; $('cfNo').focus();
+}
 function toEditor() {       // 경기종료: 레이스 → 방으로 돌아가기
   replay = null; $('replayTag').classList.add('hide'); $('spd').classList.remove('hide');
   bridgeMat.opacity = 1; bridgeMat.depthWrite = true;
-  roomRoster = null; mode = 'build'; vis.forEach(v => v.dispose()); vis = []; cars = [];
+  if (racing() && !garageLocked()) { const c = battery.c; setBattery(quit(battery)); if (battery.c < c) toast('중간에 나가서 배터리 1칸이 줄었어요'); }
+  setRunning(false); hideBattPop(); roomRoster = null; mode = 'build'; vis.forEach(v => v.dispose()); vis = []; cars = [];
   $('race').classList.add('hide'); $('result').classList.add('hide');
   controls.enabled = true; camera.fov = 55; camera.updateProjectionMatrix(); markerGroup.visible = true;
   engine({ on: false }); keepAwake(false);
+  renderMyCar();
   if (pendingClose) { pendingClose = false; toast(closedMsg()); showHome(); return; }
   if (V.code) backend.resetRoom(V.code);
   applyScreen(); fitCamera(false);
@@ -1106,7 +1224,8 @@ function poseCars(dt) {
       g.rotation.set(v.spin.x, v.yaw + v.spin.y, v.spin.z); return;
     }
     const p = sampleAt(track, c.s), air = c.state === 'air';
-    v.latVis += ((c.scrape ? c.scrapeSide * v.clear : 0) - v.latVis) * Math.min(1, 14 * dt);
+    const bend = p.R > 0 && !air && c.t != null && c.v > 7 ? -p.sign : 0;      // 코너: 원심력으로 바깥 벽에 롤러가 닿는다
+    v.latVis += ((c.scrape ? c.scrapeSide * v.clear : bend * v.clear) - v.latVis) * Math.min(1, 14 * dt);
     const lat = laneLatAt(c, track, c.s) + v.latVis, nx = p.tz, nz = -p.tx;
     // 출발 전: 바닥에 있다가 출발 준비를 누르면 떠오르고(스프링처럼 살짝 넘쳤다가 자리 잡는다), 출발하면 내리꽂혀 튀어 나간다
     const held = isHeld(c, i), up = isUp(c, i);
@@ -1137,9 +1256,13 @@ function poseCars(dt) {
       const bx = p.x - p.tx * 1.7 + nx * (lat + sd * 1.2), bz = p.z - p.tz * 1.7 + nz * (lat + sd * 1.2), b = 14 + Math.random() * 20;
       emit(bx, c.y + 0.25, bz, -p.tx * b + nx * sd * Math.random() * 6, 3 + Math.random() * 9, -p.tz * b + nz * sd * Math.random() * 6, 0.25 + Math.random() * 0.3);
     }
-    if (c.scrape && dt > 0 && c.load > 0.6 && Math.random() < c.load) {
-      const ox = p.x + nx * (lat + c.scrapeSide * 1.9), oz = p.z + nz * (lat + c.scrapeSide * 1.9);
-      emit(ox, c.y + 0.5, oz, (Math.random() - .5) * 8 + nx * -c.scrapeSide * 5, 2 + Math.random() * 5, (Math.random() - .5) * 8 + nz * -c.scrapeSide * 5, 0.3);
+    // 코너 불꽃: 바깥쪽 앞뒤 롤러가 벽을 긁으며 튄다. 빠르고 한계에 가까울수록 많이, 크게
+    if (bend && dt > 0 && c.state === 'ground') {
+      const hot = Math.min(1, 0.25 + c.v / 90 + Math.min(1, c.load) * 0.5 + (c.scrape ? 0.15 : 0)), sp = c.v * TIME_SCALE, R = Math.random;
+      for (let q = (calm.matches ? 25 : 80 + 240 * hot) * dt + R(); q >= 1; q--) {
+        const fr = R() < 0.65 ? 1.9 : -1.9, side = lat + bend * 1.95, ix = -bend * nx, iz = -bend * nz, b = sp * (0.15 + R() * 0.45), a = 2 + R() * 9;
+        sparks.emit(p.x + p.tx * fr + nx * side, (isNaN(c.y) ? 0 : c.y) + 0.7 + R() * 0.5, p.z + p.tz * fr + nz * side, p.tx * b + ix * a, 5 + R() * 11 * (0.5 + hot), p.tz * b + iz * a, 0.22 + R() * 0.33, 0.07 + R() * R() * 0.15 * (0.6 + hot));
+      }
     }
   });
   cars.forEach((c, i) => { const v = vis[i], p = v.group.position; v.marker.position.set(p.x, p.y + 5, p.z); v.blob.visible = c.state === 'ground' && c.lean < 0.1; v.blob.position.y = 0.06 - v.hover * HOLD_H; v.blob.scale.setScalar(1 + v.hover * 0.35); v.blob.material.opacity = blobMat.opacity * (1 - 0.55 * v.hover); });
@@ -1151,6 +1274,7 @@ function handleEvents(c, i, quiet) {
     if (e.type === 'finish') { rec.mark('finish', i); if (!finishAt) finishAt = raceT; }
     if (quiet) continue;
     if (e.type === 'land') { sfx.land(vol); if (mine) { haptic('light'); say('점프 성공! 🚀', '#6dffa8'); shake = Math.max(shake, 0.4); } }
+    else if (e.type === 'empty') { if (mine) sfx.empty(); else say(`🪫 ${c.name} 배터리 1%!`, '#ff8d8d'); }
     else if (e.type === 'lift') { if (mine) sfx.lift(); }
     else if (e.type === 'save') { sfx.hit(vol * 0.7); rec.mark('save', i); if (mine && e.peak > 0.2) { say('넘어갈 뻔! 버텼다 😮', '#ffd36b'); shake = Math.max(shake, 0.3); venue.cheer(0.5); } }
     else if (e.type === 'fall') { say(`${c.name} 점프 실패… 추락! 💥`, '#ff8d8d'); sfx.crash(); out(); }
@@ -1159,6 +1283,10 @@ function handleEvents(c, i, quiet) {
     else if (e.type === 'hop') { sfx.land(vol * 0.6); if (mine) shake = Math.max(shake, 0.25); }
     else if (e.type === 'bounceout') { say(`${c.name} 착지에서 튕겨 나갔다! 💥`, '#ff8d8d'); sfx.crash(); out(); venue.cheer(0.6); }
     else if (e.type === 'flyoff') { say(`${c.name} 코스 아웃! 💥`, '#ff8d8d'); sfx.crash(); out(); venue.cheer(0.6); }
+    else if (e.type === 'kidslow' || e.type === 'kidout') {
+      const off = e.type === 'kidout'; kidHit[kidPlan.visits[e.visit].kid] = 1; kidJoy[kidPlan.visits[e.visit].kid] = 0; kidCryAt[e.visit] = raceT; sfx.cry(vol); if (off) { sfx.crash(); out(); venue.cheer(0.6); } else { sfx.hit(vol); if (mine) { shake = Math.max(shake, 0.4); haptic('medium'); } }
+      say(off ? `👶 아기가 ${c.name}의 차를 툭! 코스 아웃 💥` : `👶 아기가 ${c.name}의 차를 막았어요!`, off ? '#ff8d8d' : '#ffd36b');
+    }
     else if (e.type === 'lap' && mine && e.n < LAPS) say(`${c.name} LAP ${e.n} · ${fmtS(e.time)}`, col);
     else if (e.type === 'finish') { say(`🏁 ${c.name} 골인!`, col); beep(880, .4, 'triangle', .14); venue.cheer(1.6); }
   }
@@ -1182,15 +1310,21 @@ function fitAerial() {
   controls.target.set(cx, 0, cz); camera.position.set(cx, h, cz + h * 0.18); controls.update();
 }
 const CAM_KEY = 'mini4wd.camMode';
-const orbitCam = () => camMode === 2 || camMode === 3;      // 마우스로 궤도를 도는 카메라 (전체 · 자유)
-function pickCam(m) { setCamMode(m); store.set(CAM_KEY, m); }     // 사용자가 고른 카메라 모드만 저장
-function setCamMode(m) {
-  camMode = m; controls.enabled = orbitCam();
+const orbitCam = () => camMode === 2;      // 마우스로 궤도를 도는 카메라 (항공 전체)
+const freeCam = createFreeCam(camera), freeAim = new THREE.Vector3(); let freeTold = false;
+/** 사용자가 고른 카메라 모드만 저장. 자유 시점은 멈춘 화면이라 다음 경기로 이어 가지 않는다 */
+function pickCam(m) {
+  if (m === 3 && camMode === 3) return; setCamMode(m); if (m !== 3) { store.set(CAM_KEY, m); return; }
+  if (!freeTold && !resultShown) { freeTold = true; say(matchMedia('(pointer:coarse)').matches ? '한 손가락 둘러보기 · 두 손가락 이동' : '방향키·왼쪽 드래그 이동 · 오른쪽 드래그 둘러보기'); }
+}
+/** keep: 자유 시점을 새로 잡지 않고 보던 자리로 돌아간다 */
+function setCamMode(m, keep = false) {
+  camMode = m; controls.enabled = orbitCam(); $('help').classList.toggle('free', m === 3); resetNudge();
   document.querySelectorAll('.camb').forEach(b => b.classList.toggle('on', +b.dataset.m === m));
   vis.forEach(v => { v.marker.visible = m === 1 || m === 2; });
   if (!cars.length) return;
   if (m === 4) { cast.reset(); return; }
-  if (m === 2) fitAerial(); else if (m === 3) controls.target.copy(vis[selCar].group.position); else snapCam();
+  if (m === 2) fitAerial(); else if (m === 3) { if (!keep) freeCam.grab(track.X, track.Z); } else snapCam();
 }
 /** 레인체인지 근처에서는 추적 카메라가 고가 도로 속에 묻히지 않도록 고가 난간보다 높게 */
 function laneCamMinY(c) {
@@ -1212,11 +1346,45 @@ function boostFx() {
   const v = mode !== 'build' && !replay && camMode === 0 ? vis[selCar] : null, a = v && v.goT != null && !calm.matches ? Math.min(1, kick(v.goT) * 1.1) : 0, on = a > 0.03;
   if (on || boostOn) { const s = $('boost').style; s.display = on ? 'block' : 'none'; s.opacity = a; s.transform = `scale(${1 + v?.goT * 0.9 || 1}) rotate(${Math.floor((v?.goT || 0) * 24) * 7}deg)`; } boostOn = on;
 }
-function updateCamera(dt) {
+/* 방향키로 화면 옮기기(자유 시점이 아닌 카메라): 누르는 동안 앞뒤·좌우로 옮겨 가고, 손을 떼면 원래 시점으로 돌아온다 */
+const nudge = { f: 0, r: 0, vf: 0, vr: 0, idle: 9, at: new THREE.Vector3() }, nDir = new THREE.Vector3(), nTo = new THREE.Vector3(), nUp = new THREE.Vector3();
+const heldAny = (...k) => (k.some(x => held.has(x)) ? 1 : 0), keyMove = () => [heldAny('ArrowUp', 'KeyW') - heldAny('ArrowDown', 'KeyS'), heldAny('ArrowRight', 'KeyD') - heldAny('ArrowLeft', 'KeyA')];
+function resetNudge() { nudge.f = nudge.r = nudge.vf = nudge.vr = 0; nudge.idle = 9; nudge.at.set(0, 0, 0); }
+function nudgeCam(dt) {
+  const [f, r] = keyMove(), n = Math.hypot(f, r) || 1; nudge.idle = f || r ? 0 : nudge.idle + dt;
+  if (lookDrag && lookDrag.pan) nudge.idle = 0;      // 마우스로 끄는 동안에는 그 자리에 머문다
+  if (!f && !r && !nudge.f && !nudge.r) return;
+  camera.getWorldDirection(nDir); const y = Math.max(3, camera.position.y), reach = clampN(y / Math.max(0.2, -nDir.y), 14, 400), zoomed = clampN(camera.fov / 55, 0.35, 1), v = clampN(reach * 1.1, 28, 240) * zoomed, k = 1 - Math.exp(-12 * dt), max = Math.max(45, reach * 0.9) * zoomed;
+  if (Math.hypot(nDir.x, nDir.z) < 0.02) nDir.copy(nUp.set(0, 1, 0).applyQuaternion(camera.quaternion)); nDir.y = 0; nDir.normalize();
+  nudge.vf += (f / n * v - nudge.vf) * k; nudge.vr += (r / n * v - nudge.vr) * k; nudge.f += nudge.vf * dt; nudge.r += nudge.vr * dt;
+  const len = Math.hypot(nudge.f, nudge.r); if (len > max) { nudge.f *= max / len; nudge.r *= max / len; }
+  if (nudge.idle > 0.3) { const b = Math.exp(-4.5 * dt); nudge.f *= b; nudge.r *= b; if (Math.hypot(nudge.f, nudge.r) < 0.02) nudge.f = nudge.r = nudge.vf = nudge.vr = 0; }
+  nTo.set(nDir.x * nudge.f - nDir.z * nudge.r, 0, nDir.z * nudge.f + nDir.x * nudge.r);
+  if (camMode === 2) { nDir.copy(nTo).sub(nudge.at); camera.position.add(nDir); controls.target.add(nDir); } else camera.position.add(nTo);      // 항공 전체는 보는 점도 함께 옮긴다
+  nudge.at.copy(nTo);
+}
+/** 마우스 왼쪽 드래그: 화면을 잡아끄는 만큼 옮긴다 (손을 떼면 방향키처럼 돌아온다) */
+function nudgeDrag(dx, dy) {
+  camera.getWorldDirection(nDir); const k = 2 * clampN(Math.max(3, camera.position.y) / Math.max(0.2, -nDir.y), 14, 400) * Math.tan(camera.fov / 114.6) / innerHeight; nudge.f += dy * k; nudge.r -= dx * k; nudge.idle = 0;
+}
+/* 대기 화면(방·홈): 같은 조작이지만 돌아갈 차가 없으므로 옮긴 자리에 그대로 머문다 */
+const roomVel = { f: 0, r: 0 };
+function moveRoom(f, r) {
+  camera.getWorldDirection(nDir); if (Math.hypot(nDir.x, nDir.z) < 0.02) nDir.copy(nUp.set(0, 1, 0).applyQuaternion(camera.quaternion)); nDir.y = 0; nDir.normalize();
+  const t = controls.target, b = venue.rect, x = clampN(t.x + nDir.x * f - nDir.z * r, b.x0 - 40, b.x1 + 40) - t.x, z = clampN(t.z + nDir.z * f + nDir.x * r, b.z0 - 40, b.z1 + 40) - t.z;
+  t.x += x; t.z += z; camera.position.x += x; camera.position.z += z;
+}
+const roomDrag = (dx, dy) => { const k = 2 * camera.position.distanceTo(controls.target) * Math.tan(camera.fov / 114.6) / innerHeight; moveRoom(dy * k, -dx * k); };
+function roomKeys(dt) {
+  const [f, r] = keyMove(), n = Math.hypot(f, r) || 1, v = clampN(camera.position.distanceTo(controls.target) * 0.8, 28, 240), k = 1 - Math.exp(-12 * dt); if (f || r) { if (V.screen === 'room') V.spin = false; }
+  roomVel.f += (f / n * v - roomVel.f) * k; roomVel.r += (r / n * v - roomVel.r) * k; if (Math.hypot(roomVel.f, roomVel.r) > 0.05) moveRoom(roomVel.f * dt, roomVel.r * dt);
+}
+function updateCamera(dt) { followCamera(dt); if (camMode !== 3) nudgeCam(dt); }
+function followCamera(dt) {
   const c = cars[selCar], g = vis[selCar].group;
   if (camMode === 4) { cast.view(camera, g.position, dt, false, portraitK()); return; }
   if (camMode === 2) { controls.update(); return; }
-  if (camMode === 3) { controls.target.lerp(g.position, 1 - Math.exp(-6 * dt)); controls.update(); return; }
+  if (camMode === 3) { const on = heldAny; freeCam.tick(dt, ...keyMove(), on('Equal', 'NumpadAdd') - on('Minus', 'NumpadSubtract')); return; }
   // 떠오르는 차를 카메라가 다 따라가면 떠 보이지 않으므로, 뜬 높이의 일부만 따라간다
   const gv = vis[selCar], up = c.state === 'crash' ? 0 : gv.lift, base = camBase.copy(g.position), go = gv.goT == null ? 0 : kick(gv.goT) * (calm.matches ? 0.25 : 1); base.y -= up * 0.7;
   const k = 1 - Math.exp(-13 * dt);
@@ -1248,47 +1416,57 @@ function updateCamera(dt) {
   const fov = c.t == null ? (greenPerf ? 48 : counting ? 58 - 8 * Math.min(1, countT / COUNT) : 58) : Math.min(76, 58 + c.v * 0.17) + go * 20; camera.fov += (fov - camera.fov) * Math.min(1, (go > 0.05 ? 13 : 5) * dt);      // 숨을 참듯 조여 들다가 출발하면 확 넓어진다 camera.updateProjectionMatrix();
 }
 
-/* ---- 시점 조작: 방향키 / 마우스 드래그 / 휠 (편집 화면과 주행 화면 공통) ---- */
+/* ---- 시점 조작 (대기 화면과 주행 화면 공통): 방향키·마우스 왼쪽 드래그 = 앞뒤·좌우 이동, 오른쪽 드래그 = 둘러보기, 휠·+/- = 확대 ---- */
 let lookYaw = 0, lookPitch = 0, lookZoom = 1;
 const held = new Set(), CAM_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'];
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 function resetLook() { lookYaw = 0; lookPitch = 0; lookZoom = 1; }
 function applyKeyCam(dt) {
-  if (!held.size) return;
-  const az = ((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0)) * 1.7 * dt;
-  const el = ((held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0)) * 1.2 * dt;
+  if (mode === 'build') roomKeys(dt);
+  if (!held.size || (mode !== 'build' && camMode === 3)) return;      // 자유 시점의 이동은 updateCamera 에서
   const zm = ((held.has('Equal') || held.has('NumpadAdd')) ? 1 : 0) - ((held.has('Minus') || held.has('NumpadSubtract')) ? 1 : 0);
-  if (mode === 'build' || orbitCam()) {          // 궤도 카메라: 대상 주위를 돈다
+  if (!zm) return;      // 방향키는 이동(roomKeys · nudgeCam · freeCam), 여기서는 +/- 확대만
+  if (mode === 'build' || orbitCam()) {
     const off = camera.position.clone().sub(controls.target), sp = new THREE.Spherical().setFromVector3(off);
-    sp.theta += az; sp.phi = clampN(sp.phi - el, 0.06, Math.PI / 2.05); sp.radius = clampN(sp.radius * Math.exp(-zm * 1.2 * dt), 15, 900);
+    sp.radius = clampN(sp.radius * Math.exp(-zm * 1.2 * dt), 15, 900);
     camera.position.copy(controls.target).add(off.setFromSpherical(sp)); camera.lookAt(controls.target);
-  } else {                                          // 추적/항공 추적: 차 주위 시점 오프셋
-    lookYaw += az; lookPitch = clampN(lookPitch + el, -0.6, 1.2); lookZoom = clampN(lookZoom * Math.exp(-zm * 1.2 * dt), 0.4, 3);
+  } else {
+    lookZoom = clampN(lookZoom * Math.exp(-zm * 1.2 * dt), 0.4, 3);
   }
 }
 addEventListener('keydown', e => {
   if (e.target && ['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (modalOpen()) return;
   if (CAM_KEYS.includes(e.code)) { if (e.code.startsWith('Arrow')) e.preventDefault(); held.add(e.code); }
+  else if (/^Key[WASD]$/.test(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) held.add(e.code);
 });
 addEventListener('keyup', e => held.delete(e.code));
 addEventListener('blur', () => held.clear());
-let lookDrag = null, pinchDist = 0;
+let lookDrag = null, pinchDist = 0; const pinchMid = { x: 0, y: 0 };
+canvas.addEventListener('contextmenu', ev => { if (mode !== 'build') ev.preventDefault(); });
 const lookPts = new Map();                                   // 터치 중인 포인터들: 한 손가락 = 시점 회전, 두 손가락 = 핀치 확대
 canvas.addEventListener('pointerdown', ev => {
-  if (mode === 'build' || orbitCam()) return;
+  const left = ev.pointerType === 'mouse' && ev.button === 0;
+  if (mode === 'build') { if (left && !E.drag && !(canEdit() && E.armed)) { lookDrag = { x: ev.clientX, y: ev.clientY, room: true }; canvas.setPointerCapture(ev.pointerId); } return; }      // 부품을 잡았거나 놓는 중이면 화면은 그대로
+  if (orbitCam() && !left) return;
   lookPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); canvas.setPointerCapture(ev.pointerId);
-  if (lookPts.size === 2) { const [a, b] = [...lookPts.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); lookDrag = null; }
-  else lookDrag = { x: ev.clientX, y: ev.clientY };
+  if (lookPts.size === 2) { const [a, b] = [...lookPts.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); pinchMid.x = (a.x + b.x) / 2; pinchMid.y = (a.y + b.y) / 2; lookDrag = null; }
+  else lookDrag = { x: ev.clientX, y: ev.clientY, pan: left };      // 마우스 왼쪽은 이동, 오른쪽(과 터치)은 둘러보기
 });
 canvas.addEventListener('pointermove', ev => {
   if (lookPts.has(ev.pointerId)) lookPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (lookPts.size === 2 && pinchDist > 0) {
     const [a, b] = [...lookPts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (camMode === 3) {
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; freeCam.pan(mx - pinchMid.x, my - pinchMid.y); pinchMid.x = mx; pinchMid.y = my;
+      if (d > 4) { freeCam.dolly(clampN(1 - pinchDist / d, -.3, .3)); pinchDist = d; } return;
+    }
     if (d > 4) { lookZoom = clampN(lookZoom * pinchDist / d, 0.4, 3); pinchDist = d; }
     return;
   }
   if (!lookDrag) return;
+  if (lookDrag.room || (lookDrag.pan && camMode !== 3)) { (lookDrag.room ? roomDrag : nudgeDrag)(ev.clientX - lookDrag.x, ev.clientY - lookDrag.y); lookDrag.x = ev.clientX; lookDrag.y = ev.clientY; return; }
+  if (camMode === 3) { freeCam[lookDrag.pan ? 'pan' : 'look'](ev.clientX - lookDrag.x, ev.clientY - lookDrag.y); lookDrag.x = ev.clientX; lookDrag.y = ev.clientY; return; }
   lookYaw -= (ev.clientX - lookDrag.x) * 0.006; lookPitch = clampN(lookPitch + (ev.clientY - lookDrag.y) * 0.005, -0.6, 1.2);
   lookDrag.x = ev.clientX; lookDrag.y = ev.clientY;
 });
@@ -1299,30 +1477,35 @@ const endLookDrag = ev => {
   try { canvas.releasePointerCapture(ev.pointerId); } catch { /* */ }
 };
 canvas.addEventListener('pointerup', endLookDrag); canvas.addEventListener('pointercancel', endLookDrag);
-canvas.addEventListener('wheel', ev => { if (mode === 'build' || orbitCam()) return; ev.preventDefault(); lookZoom = clampN(lookZoom * Math.exp(ev.deltaY * 0.001), 0.4, 3); }, { passive: false });
+canvas.addEventListener('wheel', ev => { if (mode === 'build' || orbitCam()) return; ev.preventDefault(); if (camMode === 3) { freeCam.dolly(clampN(-ev.deltaY * 0.0012, -.3, .3)); return; } lookZoom = clampN(lookZoom * Math.exp(ev.deltaY * 0.001), 0.4, 3); }, { passive: false });
 const NAME_COL = ['#a9ccff', '#ffa3ae', '#97f0b8'];      // 어두운 바탕 위에서 잘 읽히는 차 색(파랑·빨강·초록)
 function updateStandings() {
   const rk = ranking(), el = $('stand');
   let h = `<div class="head"><svg class="ic" viewBox="0 0 24 24"><use href="#i-flag"/></svg>${LAPS}랩 · ${fmtS(raceT)}</div>`;
   rk.forEach((c, i) => {
-    const st = c.state === 'crash' ? '💥' : c.state === 'air' ? '🚀' : c.scrape ? '🔥' : '';
+    const st = c.state === 'crash' ? '💥' : c.state === 'air' ? '🚀' : c.scrape ? '🔥' : isEmpty(c) ? '🪫' : '';
     const info = c.finished ? fmtS(c.finishTime) : `LAP ${Math.max(1, Math.min(LAPS, c.laps + 1))}/${LAPS} · ${Math.round(c.v * KMH)}km/h`;
     h += `<div class="r ${c.colorIdx === selCar ? 'sel' : ''}" data-i="${c.colorIdx}"><b>${i + 1}</b><span class="dot" style="background:${hexs(STYLES[c.colorIdx].main)}"></span><span class="n">${c.name} ${st}</span><span class="t">${info}</span></div>`;
   });
   el.innerHTML = h; el.querySelectorAll('.r').forEach(r => r.onclick = () => { selCar = +r.dataset.i; });
 }
 function showResult() {
-  const rk = ranking(), win = rk[0];
-  $('resTitle').textContent = `🏆 ${win.name} 우승!`;
+  const rk = ranking(), win = rk[0]; hideBattPop(); renderResBatt(); if (earned && earned.got) setTimeout(() => sfx.bolt(3), 350);
+  $('resTitle').textContent = win.finished ? `🏆 ${win.name} 우승!` : '완주한 차가 없어요';
   $('resTable').innerHTML = '<tr><th>순위</th><th>차</th><th>기록</th><th>출발</th><th>베스트 랩</th><th>코스아웃</th></tr>' + rk.map((c, i) =>
-    `<tr><td>${i + 1}</td><td style="color:${NAME_COL[c.colorIdx]};font-weight:800">${c.name}</td><td>${c.finished ? fmtS(c.finishTime) : c.goMs == null ? '출발 안 함' : '주행 중'}</td><td>${c.goMs == null ? '--' : (c.goMs / 1000).toFixed(3) + '초'}</td><td>${fmtS(c.bestLap)}</td><td>${c.crashes}</td></tr>`).join('');
+    `<tr class="${c.colorIdx === meIdx ? 'me' : ''}"><td>${i + 1}</td><td style="color:${NAME_COL[c.colorIdx]};font-weight:800">${c.name}</td><td>${c.finished ? fmtS(c.finishTime) : c.goMs == null ? '출발 안 함' : '주행 중'}</td><td>${c.goMs == null ? '--' : (c.goMs / 1000).toFixed(3) + '초'}</td><td>${fmtS(c.bestLap)}</td><td>${c.crashes}</td></tr>`).join('');
   $('result').classList.remove('hide');
-  startConfetti();
+  if (win.finished) startConfetti();
 }
 /** 레이스 1회 완주 → 해금 확인. 새로 열린 부품을 결과 화면에 보여 준다 */
 function countRace() {
   const el = $('resUnlock'); el.innerHTML = ''; el.classList.add('hide');
   if (V.role === 'spectator' || !released) return;      // 관전이거나 한 번도 출발하지 않았으면 세지 않는다
+  const me = cars[meIdx];
+  if (me && !garageLocked()) {
+    const z = battery.z, solo = cars.length === 1, first = !solo && me.finished && ranking()[0] === me;
+    setBattery(settle(battery, { solo, first })); earned = { solo, first, got: battery.z > z };
+  }
   races++; store.set('mini4wd.races', races); updateUnlockDot(); renderMyCar();
   // 어떤 부품이 열렸는지는 커스텀 화면에서 확인 — 결과 팝업에는 해금 사실만 알린다
   const newParts = unlocksAt(races).length > 0, newGarage = races === GARAGE_UNLOCK, nx = nextUnlock(races);
@@ -1376,29 +1559,30 @@ addEventListener('keydown', e => {
     if (e.code === 'KeyZ') rotateKey(-1);
     else if (e.code === 'KeyX') rotateKey(1);
     else if (e.code === 'KeyF') flipKey();
-    else if (e.code === 'KeyQ') { E.tool = 'select'; E.armed = null; E.anchorMode = false; recompute(false); }
-    else if (e.code === 'KeyW') { E.tool = 'delete'; E.armed = null; E.anchorMode = false; recompute(false); }
-    else if (e.code === 'KeyA') fitCamera(true);
+    else if (e.code === 'KeyQ') { E.armed = null; E.anchorMode = false; recompute(false); }
+    else if (e.code === 'Digit0') fitCamera(true);
     else if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); deleteSelected(); }
-    else if (e.code === 'Escape') { E.armed = null; E.tool = 'select'; E.selId = null; E.anchorMode = false; recompute(false); }
+    else if (e.code === 'Escape') { E.armed = null; E.selId = null; E.anchorMode = false; recompute(false); }
     else if (e.code === 'Enter' && E.armed) placeGhost();
     else if (/^Digit\d$/.test(e.code)) { const i = e.code === 'Digit0' ? 9 : +e.code.slice(-1) - 1; if (PAL_ORDER[i]) arm(PAL_ORDER[i]); }
     return;
   }
   if (e.repeat) return;
-  if (e.code === 'KeyE') toEditor();
+  if (e.code === 'KeyE' && !e.repeat) askLeave();
   if (e.code === 'KeyM') setMuted(!isMuted());
   if (e.code === 'KeyC') pickCam((camMode + 1) % 5);
   if (e.code === 'KeyV') pickCam(camMode === 2 ? 0 : 2);
-  if (e.code === 'Digit0') resetLook();
+  if (e.code === 'Digit0') resetCam();
   if (['Digit1', 'Digit2', 'Digit3'].includes(e.code) && +e.code.slice(-1) - 1 < cars.length) selCar = +e.code.slice(-1) - 1;
 });
 /* 카메라 변경 버튼 하나 → 누르면 나머지 카메라 버튼이 펼쳐진다 */
 const closeCamMenu = () => $('camMenu').classList.add('hide');
 $('camToggle').onclick = () => $('camMenu').classList.toggle('hide');
 document.querySelectorAll('.camb').forEach(b => { b.onclick = () => { if (mode !== 'build' && cars.length) pickCam(+b.dataset.m); closeCamMenu(); }; });
-$('camReset').onclick = () => { resetLook(); if (camMode >= 2 && cars.length) setCamMode(camMode); closeCamMenu(); };
-$('toEditor').onclick = toEditor; $('editBtn').onclick = toEditor;
+/** 시점 초기화. 자유 시점은 내가 보던 차 바로 뒤로 돌아가 거기서 다시 멈춘다 */
+function resetCam() { resetLook(); if (camMode === 3) { snapCam(); camera.fov = 58; camera.updateProjectionMatrix(); } if (camMode >= 2 && cars.length) setCamMode(camMode); }
+$('camReset').onclick = () => { resetCam(); closeCamMenu(); };
+$('toEditor').onclick = askLeave; $('editBtn').onclick = toEditor;
 
 /* ====================================================================
  *  화면 흐름 (홈 → 방) / 랭킹 — 백엔드는 src/backend.js (현재는 더미)
@@ -1422,6 +1606,8 @@ const DUMMY_NOTE = backend.rankKind === 'firebase' ? '' : '<div class="hint">※
  * 코스별 랭킹은 사람마다 최고 기록 1개 → 새 사람이 완주할수록 참가자가 계속 늘어난다.
  * 서버 읽기를 아끼려고 탭을 누를 때만 불러오고, 창이 열려 있는 동안은 결과를 기억한다. */
 const rankTr = (x, rank) => `<tr class="${x.me ? 'me' : ''}"><td>${rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : rank}</td><td>${esc(x.name)}${x.me ? ' <b>(나)</b>' : ''}</td><td>${fmt(x.time)}</td><td>${fmt(x.best)}</td><td class="rk-set">${mName(x.motor)} / ${tName(x.tire)}</td></tr>`;
+/** 상위 기록 표. 내 줄은 강조하고, 상위에 없으면 맨 아래에 따로 붙인다 */
+const rankTable = r => `<table class="rk"><tr><th>#</th><th>이름</th><th>기록</th><th>베스트 랩</th><th>세팅</th></tr>${r.rows.map(x => rankTr(x, x.rank)).join('')}${r.myBest && !r.rows.some(x => x.me) ? `<tr class="rk-gap"><td colspan="5">⋯</td></tr>${rankTr({ ...r.myBest, me: true }, r.myRank)}` : ''}</table>`;
 function rankCourses() {
   const list = presetNames.map(name => ({ id: 'p:' + name, name, seq: PRESETS[name], level: PRESET_LEVEL[name] || 0 }));
   if (loop.valid && !list.some(c => courseKey(c.seq) === courseKey(loop.seq))) list.push({ id: 'cur', name: V.screen === 'room' ? '이 방의 코스' : '내가 만든 코스', seq: loop.seq.slice(), level: 0 });
@@ -1459,10 +1645,9 @@ async function showRankingHome(startId) {
     const r = await load(c);
     if (my !== token) return;
     if (!r) { render('<div class="hint" style="padding:18px 0;text-align:center">랭킹을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</div>'); return; }
-    const mine = r.myBest && !r.rows.some(x => x.me) ? `<tr class="rk-gap"><td colspan="5">⋯</td></tr>${rankTr({ ...r.myBest, me: true }, r.myRank)}` : '';
     render(`<div class="rk-sum"><b>${esc(c.name)}</b>${c.level ? ` <span class="rk-lv">${'★'.repeat(c.level)}</span>` : ''} · ${c.seq.length}개 부품 · ${laps}랩<br>
         참가자 <b>${r.total}명</b> · ${r.myRank ? `내 순위 <b>${r.myRank}위</b> (${fmt(r.myBest.time)})` : '아직 내 기록이 없어요'}</div>
-      ${r.rows.length ? `<table class="rk"><tr><th>#</th><th>이름</th><th>기록</th><th>베스트 랩</th><th>세팅</th></tr>${r.rows.map(x => rankTr(x, x.rank)).join('')}${mine}</table>`
+      ${r.rows.length ? rankTable(r)
         : '<div class="hint" style="padding:14px 0;text-align:center">아직 기록이 없어요. 첫 기록의 주인공이 되어 보세요!</div>'}`);
   }
   show();
@@ -1476,8 +1661,7 @@ async function showRanking() {
   const r = await backend.topRecords({ courseKey: ci.key, laps, hint: ci.hint(laps), limit: 10 });
   if (!modalOpen()) return;
   $('modalBody').innerHTML = `<div class="hint" style="margin:0 0 6px">코스 ${ci.key} · ${loop.seq.length}개 부품 · ${loop.track.Ltot.toFixed(0)}m ${r.myRank ? `· <b>내 순위 ${r.myRank}/${r.total}위</b>` : '· 아직 내 기록이 없어요'}</div>
-    <table class="rk"><tr><th>#</th><th>이름</th><th>기록</th><th>베스트 랩</th><th>세팅</th></tr>${r.rows.map(x =>
-      `<tr class="${x.me ? 'me' : ''}"><td>${x.rank}</td><td>${esc(x.name)}${x.me ? ' <b>(나)</b>' : ''}</td><td>${fmt(x.time)}</td><td>${fmt(x.best)}</td><td>${mName(x.motor)}/${tName(x.tire)}</td></tr>`).join('')}</table>${DUMMY_NOTE}`;
+    ${rankTable(r)}${DUMMY_NOTE}`;
 }
 async function submitMyRecord() {
   const el = $('resRank'); el.textContent = '';
@@ -1517,7 +1701,11 @@ function setMobTab(tab) {
   $('mtLeft').classList.toggle('on', tab === 'left'); $('mtRight').classList.toggle('on', tab === 'right');
   syncView();
 }
-$('presetsTitle').onclick = () => { $('left').classList.toggle('showPresets'); syncView(); };
+/** 휴대폰: 편집 바를 부품 ↔ 추천 코스로 바꾼다 */
+function showPresets(on) {
+  $('left').classList.toggle('showPresets', on); const b = $('presetBtn'); b.setAttribute('aria-expanded', on); b.innerHTML = on ? '🧩 부품 보기' : '🏁 추천 코스'; syncView();
+}
+$('presetBtn').onclick = () => showPresets(!$('left').classList.contains('showPresets')); showPresets(false);
 $('mtLeft').onclick = () => setMobTab(mobTab === 'left' ? 'none' : 'left');          // 같은 탭을 다시 누르면 닫힘
 $('mtRight').onclick = () => setMobTab(mobTab === 'right' ? 'none' : 'right');
 $('xLeft').onclick = $('xRight').onclick = () => setMobTab('none');
@@ -1544,17 +1732,17 @@ function applyScreen() {
   const spec = V.role === 'spectator';
   $('myCar').classList.toggle('hide', spec);
   $('waitMsg').textContent = spec ? '방장이 시작하면 경기를 볼 수 있어요…' : '방장이 시작하길 기다리는 중…';
-  V.spin = editHost;                   // 방장은 코스를 만지기 시작하면 회전이 멈춘다
+  V.spin = !home;                      // 화면을 만지거나 옮기기 시작하면 회전이 멈춘다
   controls.autoRotate = true; controls.autoRotateSpeed = 0.8;
-  controls.mouseButtons.LEFT = canEdit() ? null : THREE.MOUSE.ROTATE;       // 방장이 아니면 왼쪽 드래그로 시점 회전
-  controls.touches.ONE = canEdit() ? null : THREE.TOUCH.ROTATE;             // 터치도 마찬가지 (두 손가락: 확대/이동은 항상)
+  controls.touches.ONE = canEdit() ? null : THREE.TOUCH.ROTATE;             // 터치: 방장이 아니면 한 손가락으로 시점 회전 (두 손가락: 확대/이동은 항상)
   $('editor').classList.toggle('noleft', !editHost); setMobTab(editHost ? mobTab : 'right');
-  if (!editHost) { E.armed = null; E.tool = 'select'; E.selId = null; E.anchorMode = false; }
+  if (!editHost) { E.armed = null; E.selId = null; E.anchorMode = false; }
   recompute(false);
 }
 
 /* ---- 홈: 방 목록 ---- */
 function showHome() {
+  setStarting(false);      // 시작을 기다리는 중에 방이 닫혀도 팝업이 남지 않게
   if (roomUnsub) { roomUnsub(); roomUnsub = null; }
   if (savedPieces) { pieces = JSON.parse(savedPieces); savedPieces = null; E.selId = null; E.armed = null; E.anchorMode = false; pushHist(); }
   V.screen = 'home'; V.role = null; V.code = null; roomSnap = null; roomRoster = null; lastSyncKey = undefined; setNight(false);
@@ -1568,19 +1756,26 @@ function renderRoomList(rows) {
   rows = [{ ...fx, fixed: true, title: FIXED_ROOM.title, night: false, hasCourse: true, courseName: '2026 윈터컵 코스', seqLen: PRESETS[FIXED_ROOM.course].length }, ...rows.filter(r => r.code !== FIXED_ROOM.code)];
   $('roomList').innerHTML = rows.length ? rows.map(r => {
     const full = r.players >= r.max, busy = r.status !== 'lobby' && !(r.fixed && !r.players);      // 고정 방이 빈 채로 '시작' 상태면 들어가면서 되돌린다
-    const joinBtn = `<button class="btn go2" data-code="${r.code}" ${full || busy ? 'disabled' : ''}>${full ? '참여불가' : busy ? '진행 중' : '참여하기'}</button>`;
+    const joinBtn = `<button class="btn join" data-code="${r.code}" ${full || busy ? 'disabled' : ''}>${full ? '참여불가' : busy ? '진행 중' : '참여하기<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>'}</button>`;
     const watchBtn = full ? `<button class="btn blue" data-watch="${r.code}" ${busy ? 'disabled' : ''} title="${busy ? '진행 중인 방은 관전할 수 없어요' : ''}">👀 관전하기</button>` : '';
-    return `<div class="crow"><div><b>${esc(r.title || r.hostName + '의 방')}</b>${r.night ? ' <span class="nightTag">🌙 밤</span>' : ''}<br><span class="hint">방장 ${r.fixed && !r.players ? '-' : esc(r.hostName)} · ${r.hasCourse ? `${esc(r.courseName || '커스텀 코스')} · 부품 ${r.seqLen}개` : '코스 만드는 중…'} · ${LAPS_FIXED}랩 · ${r.players}/${r.max}명</span></div>
+    return `<div class="crow"><div><b>${esc(r.title || r.hostName + '의 방')}</b>${r.night ? ' <span class="nightTag">🌙 밤</span>' : ''}<br><span class="hint">방장 ${r.fixed && !r.players ? '-' : esc(r.hostName)} · ${r.hasCourse ? `${esc(r.courseName || '커스텀 코스')}<span class="cnt"> · 부품 ${r.seqLen}개</span>` : '코스 만드는 중…'} · ${LAPS_FIXED}랩 · ${r.players}/${r.max}명</span></div>
       <div class="row" style="margin:0;flex-wrap:nowrap">${watchBtn}${joinBtn}</div></div>`;
   }).join('') : '<div class="hint empty" style="padding:10px 0">열려 있는 방이 없어요. 방을 만들어 보세요!</div>';
-  $('roomList').querySelectorAll('[data-watch]').forEach(b => b.onclick = async () => {
-    bgmPlay();
-    try { enterRoom(await backend.spectateRoom(b.dataset.watch), 'spectator'); } catch (e) { toast(e.message); }
-  });
-  $('roomList').querySelectorAll('[data-code]').forEach(b => b.onclick = async () => {
-    bgmPlay();
-    try { enterRoom(await backend.joinRoom(b.dataset.code, myPayload()), 'guest'); } catch (e) { toast(e.message); }
-  });
+  $('roomList').querySelectorAll('[data-watch]').forEach(b => b.onclick = () => joinWith(b.dataset.watch, 'spectator', '관전하러 가는 중입니다'));
+  $('roomList').querySelectorAll('[data-code]').forEach(b => b.onclick = () => joinWith(b.dataset.code, 'guest', '게임에 참가중입니다'));
+}
+/** 방에 들어갈 때까지 로딩을 띄운다. 15초가 지나면 포기하고, 그 뒤에 늦게 들어가졌으면 자리를 비워 준다 */
+let joining = false;
+async function joinWith(code, role, text) {
+  if (joining) return; joining = true; bgmPlay(); $('joinText').textContent = text; $('joinWait').classList.remove('hide');
+  let late = false, timer = 0;
+  try {
+    const go = role === 'spectator' ? backend.spectateRoom(code) : backend.joinRoom(code, myPayload());
+    go.then(() => { if (late && V.code !== code) backend.leaveRoom(code); }, () => { });
+    const s = await Promise.race([go, new Promise((_, no) => { timer = setTimeout(() => { late = true; no(new Error('연결이 늦어 참가하지 못했어요. 다시 눌러 주세요')); }, 15000); })]);
+    enterRoom(s, role);
+  } catch (e) { toast(e.message); }
+  finally { clearTimeout(timer); joining = false; $('joinWait').classList.add('hide'); }
 }
 $('nick').value = backend.userSync().name;
 $('privacyBtn').onclick = () => openModal('개인정보처리방침', '<iframe src="privacy.html" title="개인정보처리방침" style="display:block;width:100%;height:min(62dvh,560px);border:0;border-radius:10px;background:#fff"></iframe>');
@@ -1592,7 +1787,7 @@ function showCreateRoom() {
   openModal('방 만들기', `<div class="hint" style="margin:0 0 10px">친구들이 방 목록에서 보게 될 방 제목을 입력하세요.</div>
     <div class="rtRow"><input id="rtInput" class="rtinput" maxlength="20" placeholder="${esc(def)}" autocomplete="off">
       <button type="button" class="todSw" id="todSw" role="switch"><span class="lb"></span><span class="tk"></span></button></div>
-    <div class="row" style="margin-top:16px;flex-wrap:nowrap;gap:10px"><button class="btn green big half" id="rtOk"><span class="plus">＋</span>방 만들기</button><button class="btn big half" id="rtCancel">취소</button></div>
+    <div class="row" style="margin-top:16px;flex-wrap:nowrap;gap:10px"><button class="btn green big half" id="rtOk">확인</button><button class="btn big half" id="rtCancel">취소</button></div>
     <div class="hint" id="rtErr" style="color:#ff8d8d"></div>`);
   const input = $('rtInput'); input.focus();
   const todUI = () => { const sw = $('todSw'), n = tod === 'night'; sw.classList.toggle('on', n); sw.setAttribute('aria-checked', n); sw.title = n ? '밤 레이스 (누르면 낮)' : '낮 레이스 (누르면 밤)'; sw.querySelector('.tk').textContent = n ? '☾' : '☀'; sw.querySelector('.lb').textContent = n ? '밤' : '낮'; };
@@ -1619,9 +1814,9 @@ function enterRoom(s, role) {
     savedPieces = JSON.stringify(pieces); loadSeq(PRESETS[FIXED_ROOM.course], false);
   } else if (role !== 'host') {            // 방장이 만든 코스를 그대로 보여주기 위해 내 편집 중인 코스는 잠시 보관
     savedPieces = JSON.stringify(pieces); pieces = []; E.selId = null; E.armed = null; E.anchorMode = false; pushHist();
-  } else { E.tool = 'select'; E.armed = null; E.anchorMode = false; }
+  } else { E.armed = null; E.anchorMode = false; }
   $('rTitle').textContent = roomTitleOf(s); $('startErr').textContent = ''; setNight(s.night);
-  resetStartChoice(); renderMyCar(); applyScreen(); fitCamera(false);
+  setStarting(false); resetStartChoice(); renderMyCar(); applyScreen(); fitCamera(false);
   roomUnsub = backend.subscribeRoom(s.code, onRoomSnap);
 }
 /* 앱을 오래 내려 두면 서버가 끊긴 사람의 자리를 비운다. 돌아왔을 때 방이 남아 있으면 다시 앉고, 아니면 홈으로 보낸다 */
@@ -1671,32 +1866,44 @@ function renderRoomPanel(s) {
   $('plist').innerHTML = `<div class="pl-head"><span>참여 인원</span><span class="cnt">${ps.length}/3</span></div>`
     + ps.map(p => `<div class="pl-row ${p.uid === me ? 'me' : ''}"><span class="pl-no" title="${p.lane + 1}레인">${p.lane + 1}</span><div><div class="pl-name">${p.uid === s.hostUid ? '👑 ' : ''}${esc(p.name)}${p.uid === me ? '<span class="pl-me">나</span>' : ''}</div><div class="pl-sub">${mName(p.motor)} / ${tName(p.tire)}</div></div></div>`).join('')
     + Array.from({ length: 3 - ps.length }, () => '<div class="pl-empty">빈 자리</div>').join('');
-  if (host && s.players.length > 1) resetStartChoice();       // 참여자가 들어오면 선택 창을 닫고 일반 시작으로
+  if (host && s.players.length > 1 && choosing) { resetStartChoice(); toast('참여자가 들어왔어요. 시작을 누르면 함께 달려요'); }       // 참여자가 들어오면 선택 창을 닫고 일반 시작으로
 }
-function resetStartChoice() { $('startBtn').classList.remove('hide'); $('startChoice').classList.add('hide'); }
+/* 시작을 누른 뒤 경기 화면으로 넘어갈 때까지 화면 가운데에 '경기 준비중' 팝업을 띄운다 */
+let startTimer = 0;
+function setStarting(on) {
+  clearTimeout(startTimer); const b = $('startBtn'); if (b.classList.contains('busy') === on) return;
+  b.classList.toggle('busy', on); b.setAttribute('aria-disabled', on); if (on) $('joinText').textContent = '경기 준비중입니다'; $('joinWait').classList.toggle('hide', !on);
+}
+/** 혼자일 때 시작을 누르면 뜨는 선택 팝업 (혼자하기 / AI와 하기). ✕ 나 뒤로 가기로 닫으면 취소 */
+let choosing = false;
+function resetStartChoice() { if (choosing) closeModal(); }
+function openStartChoice() {
+  openModal('어떻게 달릴까요?', '<div class="hint" style="font-size:15px;margin:0 0 16px">아직 참여자가 없어요. 혼자 달리거나 AI와 겨룰 수 있어요.</div><div class="row" style="flex-wrap:nowrap;gap:10px;margin:0"><button class="btn blue big half" id="soloBtn">혼자하기</button><button class="btn green big half" id="aiBtn">AI와 하기</button></div>');
+  choosing = true; modalCleanup = () => { choosing = false; }; $('soloBtn').onclick = () => hostStart(false); $('aiBtn').onclick = () => hostStart(true);
+}
 $('leaveBtn').onclick = async () => { const code = V.code; if (roomUnsub) { roomUnsub(); roomUnsub = null; } if (code) await backend.leaveRoom(code); showHome(); };
 
 /* ====================================================================
  *  앱 전용: 뒤로 가기 · 앱 내리기/돌아오기 · 진동 스위치 · 인터넷 없음 안내
  * ==================================================================== */
-function confirmBox(title, text, yes, onYes) {
-  openModal(title, `<div class="hint" style="font-size:15px;margin:0 0 16px">${esc(text)}</div><div class="row" style="flex-wrap:nowrap;gap:10px;margin:0"><button class="btn green big half" id="cfNo">계속하기</button><button class="btn red big half" id="cfYes">${esc(yes)}</button></div>`);
-  $('cfNo').onclick = closeModal; $('cfYes').onclick = () => { closeModal(); onYes(); };
+function confirmBox(title, text, yes, onYes, no = '계속하기', onNo = null) {
+  openModal(title, `<div class="hint" style="font-size:15px;margin:0 0 16px">${esc(text)}</div><div class="row" style="flex-wrap:nowrap;gap:10px;margin:0"><button class="btn ${/^계속/.test(no) ? 'green' : 'blue'} big half" id="cfNo">${esc(no)}</button><button class="btn ${/^계속/.test(no) ? 'red' : 'green'} big half" id="cfYes">${esc(yes)}</button></div>`);
+  $('cfNo').onclick = () => { closeModal(); if (onNo) onNo(); }; $('cfYes').onclick = () => { closeModal(); onYes(); };
 }
 let backAt = -1e9;
 /** 뒤로 가기: 열린 것부터 하나씩 닫고, 홈에서는 두 번 눌러야 끝난다 */
 function goBack() {
+  if (joining || adBusy || $('startBtn').classList.contains('busy')) return;
   if (garage.isOpen()) return garage.close();
   if (modalOpen()) return closeModal();
   if (mode !== 'build') {
     if (replay) return endReplay();
     if (!$('result').classList.contains('hide')) return toEditor();
     if (!$('camMenu').classList.contains('hide')) return closeCamMenu();
-    return confirmBox('경기를 그만둘까요?', '지금 나가면 이번 기록은 저장되지 않아요.', '그만두기', () => { if (mode !== 'build') toEditor(); });
+    return askLeave();
   }
   if (V.screen === 'room') {
-    if (!$('startChoice').classList.contains('hide')) return resetStartChoice();
-    if (E.armed || E.tool === 'delete' || E.selId != null) { E.armed = null; E.tool = 'select'; E.selId = null; E.anchorMode = false; return recompute(false); }
+    if (E.armed || E.selId != null) { E.armed = null; E.selId = null; E.anchorMode = false; return recompute(false); }
     return confirmBox('방에서 나갈까요?', V.role === 'host' && !isFixedRoom() ? '방장이 나가면 방이 닫혀요. 만든 코스는 저장돼요.' : '홈 화면으로 돌아가요.', '나가기', () => { if (V.screen === 'room' && mode === 'build') $('leaveBtn').click(); });
   }
   const t = performance.now(); if (t - backAt < 2000) return exitApp();
@@ -1712,18 +1919,23 @@ if (isApp()) {
 
 /* ---- 시작 (방장) ---- */
 $('startBtn').onclick = () => {
-  if (!loop.valid || !roomSnap) return;
+  if (!loop.valid || !roomSnap || $('startBtn').classList.contains('busy')) return;
   $('startErr').textContent = '';
-  if (roomSnap.players.length > 1) hostStart(false);                      // 참여자가 있으면 바로 시작 (AI 없음)
-  else { $('startBtn').classList.add('hide'); $('startChoice').classList.remove('hide'); }   // 혼자면 혼자하기 / AI와 하기 선택
+  if (!garageLocked() && battery.c === 0 && canCharge(battery)) { confirmBox('🪫 배터리가 1%예요', '이대로 달리면 아주 느려요. 번개 1개로 충전하고 달릴까요?', '충전하기', () => { chargeBattery(); chooseStart(); }, '그냥 달리기', chooseStart); return; }
+  chooseStart();
 };
-$('soloBtn').onclick = () => hostStart(false);
-$('aiBtn').onclick = () => hostStart(true);
-$('choiceCancel').onclick = resetStartChoice;
+function chooseStart() {
+  if (!roomSnap) return;
+  if (roomSnap.players.length > 1) hostStart(false);                      // 참여자가 있으면 바로 시작 (AI 없음)
+  else openStartChoice();   // 혼자면 혼자하기 / AI와 하기 선택
+}
 async function hostStart(ai) {
-  resetStartChoice();
-  try { await backend.setRoomCourse(V.code, loop.seq); await backend.startRoom(V.code, { ai }); }
-  catch (e) { $('startErr').textContent = e.message; }
+  const code = V.code, fail = msg => { if (mode === 'build' && V.code === code) { setStarting(false); $('startErr').textContent = msg; } };
+  setStarting(true); resetStartChoice();
+  try {
+    await backend.setRoomCourse(code, loop.seq); await backend.startRoom(code, { ai });
+    if (mode === 'build' && V.code === code) { clearTimeout(startTimer); startTimer = setTimeout(() => fail('시작하지 못했어요. 다시 눌러 주세요.'), 8000); }      // 시작 소식이 끝내 오지 않으면 버튼을 되돌린다
+  } catch (e) { fail(e.message); }
 }
 /** 방 스냅샷 → 참가자 목록. 모든 접속자가 같은 snap(seed)으로 만들므로 AI 도 동일하게 나온다. */
 function rosterFromRoom(snap) {
@@ -1771,6 +1983,10 @@ function aimSun(x, z, r) {
   sun.shadow.normalBias = r > 100 ? 0.32 : 0.14;
   Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 700 }); sun.shadow.camera.updateProjectionMatrix();
 }
+function setBattHud(q) {      // 5칸 중 남은 만큼. 쓰는 중인 칸은 달린 만큼 줄어든다
+  $('batt').style.width = Math.max(3, q * 100) + '%'; const cl = $('batt').closest('.batt').classList;
+  cl.toggle('mid', q > 0.2 && q <= 0.4); cl.toggle('low', q <= 0.2);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, real); last = now;
@@ -1779,8 +1995,8 @@ function frame(now) {
   applyKeyCam(dt); boostFx();
   if (mode === 'build') {
     if (V.role === 'host' && V.spin && (E.armed || E.selId != null || E.drag)) V.spin = false;
-    controls.autoRotate = V.screen === 'home' || V.role !== 'host' || V.spin;
-    controls.update();
+    controls.autoRotate = V.screen === 'home' || V.spin;
+    controls.update(); placePieceBar();
     aimSun(controls.target.x, controls.target.z, 260);
   } else {
     if (mode === 'countdown') {
@@ -1791,22 +2007,24 @@ function frame(now) {
     } else if (!replay) raceTick(real);
     if (replay) replayTick(dt);
     else {
-      poseCars(dt); updateCamera(dt); if (mode === 'race' && !resultShown && cars.some(c => c.t != null)) rec.record(dt, vis.map(v => v.group));
+      poseCars(dt); updateCamera(dt); if (mode === 'race' && !resultShown && cars.some(c => c.t != null)) rec.record(dt, vis.map(v => v.group), raceT);
       const sc = cars[selCar], under = camMode === 0 && underBridge(sc);
       bridgeMat.opacity += ((under ? 0.32 : 1) - bridgeMat.opacity) * Math.min(1, 6 * dt); bridgeMat.depthWrite = bridgeMat.opacity > 0.97;
     }
     if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').textContent = ''; }
     standTimer -= dt; if (standTimer <= 0) { updateStandings(); standTimer = 0.1; }
-    const sc = cars[selCar]; $('spdV').textContent = Math.round(sc.v * KMH); $('spdName').textContent = `${sc.name} · ${sc.motor.name}`; $('batt').style.width = Math.round(sc.charge * 100) + '%';
+    const sc = cars[selCar]; $('spdV').textContent = Math.round(sc.v * KMH); $('spdName').textContent = `${sc.name} · ${sc.motor.name}`; setBattHud(sc.charge);
     const g = vis[replay ? replay.clips[replay.i].car : selCar].group.position;
     if (camMode === 2 && !replay) {
       aimSun(controls.target.x, controls.target.z, 260);
+    } else if (camMode === 3 && !replay) {
+      freeCam.focus(freeAim); aimSun(freeAim.x, freeAim.z, freeCam.far ? 260 : SH);
     } else {
       aimSun(g.x, g.z, SH);
     }
     engine({ on: !replay && !resultShown && (sc.t != null || isHeld(sc, selCar)), v: sc.t == null ? 26 + 34 * Math.min(1, Math.max(0, countT) / COUNT) : sc.state === 'crash' ? 12 : sc.v + 45 * kick(vis[selCar].goT || 0), load: sc.scrape ? sc.load : 0, air: sc.state === 'air', crowd: 0.35 + (finishAt ? 0.5 : 0) });
   }
-  updateParticles(dt); venue.tick(dt);
+  updateParticles(dt); sparks.tick(dt); venue.tick(dt); poseKids(dt);
   quality.render();
 }
 
@@ -1819,12 +2037,12 @@ function leaveLoading() {
   el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 350, fill: 'forwards' }).onfinish = () => el.remove();
 }
 {
-  ready = true; leaveLoading();
+  paintPalette(); ready = true; leaveLoading();
   pieces = loadInitial();
   const qs = new URLSearchParams(location.search);
   if (qs.get('course') && PRESETS[qs.get('course')]) pieces = layoutFromSeq(PRESETS[qs.get('course')]);
   pushHist(); recompute(false); showHome();
   if (qs.has('autostart')) setTimeout(async () => { await quickStart(qs.get('ai') === '1'); if (qs.get('cam')) setTimeout(() => setCamMode(+qs.get('cam')), 400); }, 300);
-  window.__game = { camera, aimSun, venue, renderer, get look() { return { lookYaw, lookPitch, lookZoom }; }, get mode() { return mode; }, get pieces() { return pieces; }, get loop() { return loop; }, get screen() { return V; }, get cars() { return cars; }, get vis() { return vis; }, get race() { return { raceT, greenPerf, raceSeed, baseSeed, countT, counting, readyAt, holding, reaction, released, meIdx, replay, resultShown, night, q: quality.level, info: renderer.info.render, camMode }; }, get groups() { return { layoutGroup, trackGroup, pieceGroups }; }, get scene() { return scene; }, get controls() { return controls; },  E, startRace, toEditor, recompute, quickStart, toScreen(x, z) { const v = new THREE.Vector3(x, 0, z).project(camera), r = canvas.getBoundingClientRect(); return { x: (v.x + 1) / 2 * r.width + r.left, y: (1 - v.y) / 2 * r.height + r.top }; } };
+  window.__game = { camera, aimSun, venue, renderer, get look() { return { lookYaw, lookPitch, lookZoom }; }, get mode() { return mode; }, get pieces() { return pieces; }, get loop() { return loop; }, get screen() { return V; }, get cars() { return cars; }, get vis() { return vis; }, get sparks() { return sparks; }, get nudge() { return nudge; }, get sign() { return sign; }, get kids() { return { kidPos, kidJoy, kidWet, kidCryAt }; }, get race() { return { raceT, greenPerf, raceSeed, baseSeed, countT, counting, readyAt, holding, reaction, released, meIdx, replay, resultShown, night, q: quality.level, info: renderer.info.render, camMode }; }, get groups() { return { layoutGroup, trackGroup, pieceGroups }; }, get scene() { return scene; }, get controls() { return controls; },  E, startRace, toEditor, recompute, quickStart, toScreen(x, z) { const v = new THREE.Vector3(x, 0, z).project(camera), r = canvas.getBoundingClientRect(); return { x: (v.x + 1) / 2 * r.width + r.left, y: (1 - v.y) / 2 * r.height + r.top }; } };
 }
 requestAnimationFrame(frame);

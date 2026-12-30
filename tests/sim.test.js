@@ -39,7 +39,7 @@ test('점프 중 앞이 숙여지고 착지한다', () => {
 });
 test('센 모터가 배터리를 더 빨리 쓴다', () => {
   const m = run(PRESETS['슬로프 챌린지'], KIT_PRESETS[4].kit).c, n = run(PRESETS['슬로프 챌린지'], KIT_PRESETS[1].kit).c;
-  assert.ok(m.sag / m.finishTime > n.sag / n.finishTime); assert.ok(m.sag < 0.12); assert.ok(n.charge < 1 && n.charge > 0);
+  assert.ok(m.charge < n.charge); assert.ok(n.charge < 1 && m.charge > 0);
 });
 test('댐퍼는 차체가 기우는 것을 억제한다', () => {
   assert.ok(deriveSpec({ ...DEFAULT_KIT, damper: 'rotary' }).rollDamp > deriveSpec(DEFAULT_KIT).rollDamp);

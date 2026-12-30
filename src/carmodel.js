@@ -54,7 +54,7 @@ const M = {
   glass: () => memo('mglass', () => new THREE.MeshPhysicalMaterial({ color: 0x0c1826, roughness: .05, metalness: .2, clearcoat: 1, clearcoatRoughness: .03 })),
 };
 const RUBBER = { soft: [0x141416, 0xe23b3b], mid: [0x1a1a1d, 0xf2f2f2], hard: [0x2a2c31, 0x3f9bff], low: [0x3a2030, 0xffc23d] };
-const MOTOR_COL = { normal: 0x9aa3b2, torque: 0xf08a24, hyper: 0xd52b2b, power: 0x2f6fe0, atomic: 0x8a3fd0, mach: 0xe8c22c };
+const MOTOR_COL = { normal: 0xf0f1f4, torque: 0xf08a24, hyper: 0x1d1f24, power: 0xf5c52c, atomic: 0xd52b2b, mach: 0x9aa3b2 };
 const GEAR_COL = { g50: 0xf0a020, g42: 0x3fae5a, g40: 0xe8d43a, g37: 0xe04848, g35: 0x3fb6e8 };
 const SPONGE = { b1: 0x7e8794, b2: 0xc8433c, b3: 0x2f9a58 };
 

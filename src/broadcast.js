@@ -28,7 +28,7 @@ const STRIDE = 7, SLOW = .32;
 export function createRecorder(n) {
   const frames = [], marks = []; let t = 0, play = null; const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), va = new THREE.Vector3(), vb = new THREE.Vector3();
   return {
-    record(dt, groups) { if (frames.length > 60 * 180) return; t += dt; const a = new Float32Array(1 + n * STRIDE); a[0] = t; groups.forEach((g, i) => { g.position.toArray(a, 1 + i * STRIDE); g.quaternion.toArray(a, 4 + i * STRIDE); }); frames.push(a); },
+    record(dt, groups, clock = 0) { if (frames.length > 60 * 180) return; t += dt; const a = new Float32Array(2 + n * STRIDE); a[0] = t; a[1 + n * STRIDE] = clock; groups.forEach((g, i) => { g.position.toArray(a, 1 + i * STRIDE); g.quaternion.toArray(a, 4 + i * STRIDE); }); frames.push(a); },
     mark(type, car) { marks.push({ type, car, t }); },
     /** 다시 볼 장면: 따라가던 차의 마지막 코스아웃(없으면 버텨 낸 장면) + 우승 차 골인 */
     clips(me, win) {
@@ -44,8 +44,10 @@ export function createRecorder(n) {
       while (play.i < frames.length - 2 && frames[play.i + 1][0] <= play.t) play.i++;
       const a = frames[play.i], b = frames[play.i + 1], k = THREE.MathUtils.clamp((play.t - a[0]) / Math.max(1e-6, b[0] - a[0]), 0, 1);
       groups.forEach((g, i) => { const o = 1 + i * STRIDE; g.position.copy(va.fromArray(a, o)).lerp(vb.fromArray(b, o), k); g.quaternion.copy(qa.fromArray(a, o + 3)).slerp(qb.fromArray(b, o + 3), k); });
-      return true;
+      play.clock = a[1 + n * STRIDE] + (b[1 + n * STRIDE] - a[1 + n * STRIDE]) * k; return true;
     },
+    /** 지금 다시 보여 주는 장면의 경기 시각 */
+    get clock() { return play ? play.clock : 0; },
     get length() { return frames.length; },
   };
 }

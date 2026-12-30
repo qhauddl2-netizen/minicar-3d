@@ -1,6 +1,8 @@
 // 출발: 신호를 보고 손으로 차를 놓는다 (three.js·DOM 의존 없음).
 // 차마다 자기 시계를 두므로, 다른 사람의 출발 시각을 늦게 받아도 결과(기록)는 모든 접속자에서 같다.
+import { EMPTY } from './battery.js';
 import { TIME_SCALE, makeCar, stepCar, launchSpeed } from './sim.js';
+import { touchKids } from './kids.js';
 
 export const COUNT = 3.2;        // 3·2·1 이 끝나는 시각(초). 이 뒤에 노란불 → 초록불
 export const LEAD = 700;         // 여럿일 때: 마지막 사람이 준비한 뒤 카운트다운까지 (ms). 소식이 모두에게 닿을 시간
@@ -47,11 +49,15 @@ export function readyState(players, seed, now) {
   return { n, all: hs.length, at };
 }
 
-/** 이 차가 출발하는 시각을 정한다. 이미 다른 값으로 달리고 있었다면 처음부터 다시 계산하도록 되돌린다. 바뀌었으면 true */
-export function setGo(car, ms, make) {
+/** 그 사람이 이 판을 시작할 때의 배터리 (0.01~1). 보낸 값이 없으면 가득 */
+export function readBatt(player, seed) {
+  const g = player && player.go; return g && g.s === seed && Number.isFinite(g.b) ? Math.max(EMPTY, Math.min(1000, Math.round(g.b)) / 1000) : 1;
+}
+/** 이 차가 출발하는 시각과 출발할 때의 배터리를 정한다. 이미 다른 값으로 달리고 있었다면 처음부터 다시 계산하도록 되돌린다. 바뀌었으면 true */
+export function setGo(car, ms, make, charge = car.charge0) {
   if (car.goMs === ms) return false;
-  if (car.t != null) { const f = make(); f.speedMul = car.speedMul; f.uid = car.uid; Object.assign(car, f); car.t = null; }
-  car.goMs = ms; return true;
+  if (car.t != null) { const f = make(); f.speedMul = car.speedMul; f.uid = car.uid; f.kids = car.kids; Object.assign(car, f); car.t = null; }
+  car.charge = car.charge0 = Math.max(EMPTY, charge); car.goMs = ms; return true;
 }
 
 /** 차 한 대를 레이스 시각 raceT(시뮬레이션 초)까지 진행한다. 한 번에 최대 max 스텝 (늦게 받은 차는 빠르게 따라잡는다).
@@ -64,7 +70,7 @@ export function advanceCar(car, tr, raceT, laps, max, onStep) {
     car.n = n0; car.t = n0 * H; car.v = launchSpeed(car, tr);
   }
   let k = 0;
-  while (k < max && (car.n + 1) * H <= raceT + 1e-9) { car.n++; car.t = car.n * H; stepCar(car, tr, H, car.t, laps); k++; if (onStep) onStep(car); }
+  while (k < max && (car.n + 1) * H <= raceT + 1e-9) { car.n++; car.t = car.n * H; stepCar(car, tr, H, car.t, laps); touchKids(car, tr); k++; if (onStep) onStep(car); }
   return k;
 }
 export { makeCar };

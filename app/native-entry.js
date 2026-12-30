@@ -7,6 +7,7 @@ const STYLE = { light: ImpactStyle.Light, medium: ImpactStyle.Medium, heavy: Imp
 window.NATIVE = {
   haptic: k => { quiet(Haptics.impact({ style: STYLE[k] || ImpactStyle.Light })); },
   keepAwake: on => { quiet(Game.keepAwake({ on })); },
+  rewardAd: () => Game.rewardAd().then(r => r.result, () => 'fail'),      // 보상형 광고 → 'done' | 'closed' | 'fail'
   exit: () => { quiet(App.exitApp()); },
   bind: h => {
     App.addListener('backButton', () => h.back());
