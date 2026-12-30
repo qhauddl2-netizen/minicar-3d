@@ -13,4 +13,4 @@ window.NATIVE = {
     App.addListener('appStateChange', ({ isActive }) => (isActive ? h.resume() : h.pause()));
   },
 };
-import('../src/main.js').then(() => requestAnimationFrame(() => { const b = document.getElementById('boot'); if (b) b.remove(); }));
+import('../src/main.js');

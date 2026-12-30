@@ -3,5 +3,5 @@
     <color name="colorPrimary">#1E6BFF</color>
     <color name="colorPrimaryDark">#0A143C</color>
     <color name="colorAccent">#22D3C5</color>
-    <color name="sky">#9AD0FF</color>
+    <color name="loading">#000000</color>
 </resources>

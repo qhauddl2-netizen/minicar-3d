@@ -184,7 +184,7 @@ export function buildCar(kitIn, style) {
     const z = f * (sp.length / 2 - rr);
     p.add(plateGeo(half, f > 0, pl.id !== 'std'), pm, 0, py, z);
     const zi = f > 0 ? 58 : -60, arm = Math.abs(z - zi) + 14;
-    p.add(rbox(20, 2.4, arm, 2), M.chassis(), 0, py - 1.4, (z + zi) / 2, (f > 0 ? 1 : -1) * Math.atan2(ax - 6 - py, arm));
+    p.add(rbox(20, 2.4, arm, 2), M.chassis(), 0, (py + ax - 6) / 2 - 1.4, (z + zi) / 2, (f > 0 ? 1 : -1) * Math.atan2(ax - 6 - py, arm));
     for (const s of [-1, 1]) {
       p.add(cyl(1.1, 5, 6), M.steel(), s * 14, py + 1.6, z - f * 2);
       const tiers = (f < 0 ? rl.n >= 6 : rl.n === 8) ? 2 : 1;

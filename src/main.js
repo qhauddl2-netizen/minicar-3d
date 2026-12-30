@@ -1820,8 +1820,13 @@ function frame(now) {
 /* ====================================================================
  *  초기화
  * ==================================================================== */
+/** 불러오는 화면을 서서히 걷는다 */
+function leaveLoading() {
+  const el = $('loading'); el.style.pointerEvents = 'none';
+  el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 350, fill: 'forwards' }).onfinish = () => el.remove();
+}
 {
-  ready = true; $('loading').style.display = 'none';
+  ready = true; leaveLoading();
   pieces = loadInitial();
   const qs = new URLSearchParams(location.search);
   if (qs.get('course') && PRESETS[qs.get('course')]) pieces = layoutFromSeq(PRESETS[qs.get('course')]);

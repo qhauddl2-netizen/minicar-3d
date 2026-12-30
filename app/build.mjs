@@ -20,11 +20,9 @@ let html = readFileSync(resolve(WEB, 'index.html'), 'utf8'); const swap = (re, t
 swap(/<link rel="preconnect"[\s\S]*?<link rel="stylesheet" href="https:\/\/fonts[^>]*>/, '<link rel="stylesheet" href="font/font.css">');
 swap(/<!-- 링크 미리보기\(OG\) -->[\s\S]*?(?=<style>)/, '');
 swap(/<script type="importmap">[\s\S]*?<\/script>\s*<script type="module"[^>]*><\/script>/, '<script type="module" src="js/app.js"></script>');
-// 불러오는 동안 빈 화면 대신 보여 줄 안내(앱에만). 다 불러오면 native-entry.js 가 지운다
-swap(/<body[^>]*>/, m => m + `<div id="boot" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#9ad0ff;color:#0a143c;font:700 17px sans-serif"><img src="boot.png" alt="" style="width:min(62vw,300px)">미니카를 준비하고 있어요…</div>`);
 const left = html.match(/(src|href)="https?:[^"]*"/g); if (left) throw new Error('외부 주소가 남았습니다: ' + left);
 writeFileSync(resolve(OUT, 'index.html'), html);
-cpSync(resolve(APP, 'android/app/src/main/res/drawable-nodpi/splash_car.png'), resolve(OUT, 'boot.png'));
 cpSync(resolve(WEB, 'privacy.html'), resolve(OUT, 'privacy.html'));
+cpSync(resolve(WEB, 'assets/load'), resolve(OUT, 'assets/load'), { recursive: true });
 cpSync(resolve(WEB, 'assets/sounds'), resolve(OUT, 'assets/sounds'), { recursive: true });
 console.log('www 준비 완료');

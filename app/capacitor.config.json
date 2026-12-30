@@ -2,7 +2,7 @@
   "appId": "com.uridochampion.race",
   "appName": "우리도챔피언",
   "webDir": "www",
-  "backgroundColor": "#9ad0ff",
+  "backgroundColor": "#000000",
   "android": { "minWebViewVersion": 100 },
   "plugins": { "SystemBars": { "insetsHandling": "native", "initialViewportFitValueHint": "cover", "style": "DARK" } }
 }
