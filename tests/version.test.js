@@ -6,7 +6,7 @@ import { GAME_VERSION, RULES_HASH, versionError } from '../src/version.js';
 
 test('물리·트랙 규칙이 바뀌면 GAME_VERSION 을 올렸는지', () => {
   const h = createHash('sha256');
-  for (const f of ['sim', 'track', 'parts', 'start', 'kids', 'battery']) h.update(readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
+  for (const f of ['sim', 'track', 'parts', 'start', 'kids', 'battery', 'weather']) h.update(readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
   const now = h.digest('hex').slice(0, 12);
   assert.equal(RULES_HASH, now, `대전 규칙 파일이 바뀌었습니다. src/version.js 에서 결과가 달라지는 변경이면 GAME_VERSION 을 올리고, RULES_HASH 를 '${now}' 로 바꾸세요.`);
 });

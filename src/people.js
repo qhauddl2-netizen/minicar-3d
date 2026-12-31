@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* 도형은 키 100 기준으로 만들고 마지막에 SIZE 로 줄인다. 펜스(11) 위로 가슴부터 보이는 크기 */
-const P = { FIX: 0, TOP: 1, BOT: 2, SKIN: 3, HAIR: 4 }, SIZE = .3, LEG = 8;
+const P = { FIX: 0, TOP: 1, BOT: 2, SKIN: 3, HAIR: 4, UMB: 5 }, SIZE = .3, LEG = 8;
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 const TAU = Math.PI * 2;
@@ -61,8 +61,22 @@ const lock = (t0, b0, t1, b1, r, seg, k = 1.09) => tube([0, .16, .36, .58, .78, 
 const UP = [[25, 43, 3], [35, 64, 5]], HIGH = [[27, 45, 2], [38, 70, 4]], CHEEK = [[21, 27, 12], [12.5, 38.5, 24]], SHOUT = [[25, 33, 14], [14.5, 48.5, 25.5]], CLAP = [[20, 24, 12], [4.4, 32, 25]], DOWN = [[19, 26, 3], [18, 16, 8]], WAIST = [[21, 25, 4], [13, 23, 16]], HOLD = [[24, 25, 12], [9.5, 14, 23]];
 /* 이리 와: 두 팔을 앞으로 뻗고 손바닥을 까딱인다. 두 손 같이 · 번갈아 · 살짝 어긋나게 */
 const COME = [[21.5, 34, 17], [14, 46, 33]], COME_ALT = [[21.5, 34, 17], [14.5, 46, 33]], COME_LAG = [[21.5, 33, 17], [13, 45, 34]], BECKON = new Set([COME, COME_ALT, COME_LAG]);
+/* 우산 든 팔(왼팔). 우산은 이 손에서 머리 위로 비스듬히 뻗는다 */
+const UMB = [[25, 32, 7], [34, 45, 12]], UMB_H = V(-34, 45, 12), UMB_AXIS = V(.27, .95, -.13).normalize();
+/** 펼친 우산. 접힌 자리까지의 차이를 정점마다 aM 에 담아 두고 셰이더가 폈다 접는다 */
+function umbrella(D) {
+  const ax = UMB_AXIS, ux = V(1, 0, 0).addScaledVector(ax, -ax.x).normalize(), uz = ux.clone().cross(ax).normalize(), RAD = 43, RIM = 64, N = 8, out = [];
+  const at = (r, h, a) => UMB_H.clone().addScaledVector(ax, h).addScaledVector(ux, Math.cos(a) * r).addScaledVector(uz, Math.sin(a) * r);
+  const keep = (g, shut) => { const q = g.attributes.position, d = new Float32Array(q.count * 4); for (let i = 0; i < q.count; i++) { const v = V(q.getX(i), q.getY(i), q.getZ(i)), h = v.clone().sub(UMB_H).dot(ax), rad = v.clone().sub(UMB_H).addScaledVector(ax, -h), e = shut ? shut(h, rad.length()) : null; if (e) { const to = UMB_H.clone().addScaledVector(ax, e[0]).addScaledVector(rad, e[1]).sub(v); d.set([to.x * SIZE, to.y * SIZE, to.z * SIZE], i * 4); } d[i * 4 + 3] = 99; } g.userData.aM = d; out.push(g); };
+  const TOP = RIM + 21, fold = (h, r) => [TOP - (r / RAD) * 46, .1 + .05 * (1 - r / RAD)], rows = D > .7 ? 5 : 4, cols = D > .7 ? 4 : 2;
+  for (let k = 0; k < N; k++) keep(grid(rows, cols, (i, f) => {      // 여덟 폭: 한 폭씩 밝기를 번갈아, 살 사이는 안쪽으로 파인다
+    const t = i / (rows - 1), a = (k + f) / N * TAU, sag = 1 - Math.sin(f * Math.PI) * .075 * t; return { p: at(Math.sin(t * 1.38) / Math.sin(1.38) * RAD * sag, RIM + 21 * (Math.cos(t * 1.38) - Math.cos(1.38)) / (1 - Math.cos(1.38)) + Math.sin(f * Math.PI) * 1.6 * t, a), ao: (k % 2 ? 1 : .8) * lerp(1, .94, t) };
+  }, { part: P.UMB, wrap: false }), fold);
+  const rod = (h0, h1, r, color, seg = 6) => { const a = at(0, h0, 0), b = at(0, h1, 0); return tube([[a.x, a.y, a.z, r], [b.x, b.y, b.z, r], [b.x, b.y, b.z, .05]], seg, { color }); };
+  keep(rod(-13, TOP + 5, 1, 0xf3f1ee)); keep(rod(-15, -4, 2, 0x5b4a8a)); return out;
+}
 /* 응원 동작: 손이 움직이는 방향(오른손 기준 x, y, z)과 왼손·오른손의 박자 차이 */
-const MOVE = new Map([[UP, [5, 3, 0, 0]], [HIGH, [1.5, 7, 1, 0]], [CHEEK, [2.2, 1.6, 0, 0]], [SHOUT, [2.4, .6, 3.4, 0]], [CLAP, [5.6, .8, 0, 0]], [DOWN, [2.5, 3, 1, 0]], [WAIST, [0, 6.5, 2, Math.PI]], [HOLD, [0, 0, 0, 0]], [COME, [1.6, 11, 7.5, 0]], [COME_ALT, [1.6, 11, 7.5, Math.PI]], [COME_LAG, [1.6, 11, 7.5, .9]]]);
+const MOVE = new Map([[UP, [5, 3, 0, 0]], [HIGH, [1.5, 7, 1, 0]], [CHEEK, [2.2, 1.6, 0, 0]], [SHOUT, [2.4, .6, 3.4, 0]], [CLAP, [5.6, .8, 0, 0]], [DOWN, [2.5, 3, 1, 0]], [WAIST, [0, 6.5, 2, Math.PI]], [UMB, [0, 0, 0, 0]], [HOLD, [0, 0, 0, 0]], [COME, [1.6, 11, 7.5, 0]], [COME_ALT, [1.6, 11, 7.5, Math.PI]], [COME_LAG, [1.6, 11, 7.5, .9]]]);
 const KINDS = [
   { face: 1, arms: [HIGH, DOWN], cap: 'navy', top: 0x2a3656, bot: 0x39425c, hood: 1 },                    // 남색 모자, 주먹 번쩍
   { face: 3, arms: [CHEEK, CHEEK], hair: 'bob', pin: 1, top: 0xf3e6d3, bot: 0xb99a86, knit: 1, hairC: 0x8a5539 },     // 단발머리, 두 손을 볼에
@@ -75,6 +89,7 @@ const KINDS = [
 ];
 /** 한 사람. D 는 도형의 촘촘함(0~1) */
 function person(o, D) {
+  if (o.umb) o = { ...o, arms: [UMB, o.arms[1]], from: o.arms[0], marks: 0 };
   const g = [], sg = n => Math.max(6, Math.round(n * D)), TOP = { part: P.TOP }, hs = Math.round(20 * D) * 2;
   g.push(...head(Math.round(14 * D) * 2, o.face));
   // 다리와 신발
@@ -94,7 +109,7 @@ function person(o, D) {
   if (o.open) { g.push(grid(8, sg(10), (i, f) => { const y = lerp(38.5, 16, i / 7), a = (f - .5) * lerp(.95, 1.25, i / 7), r = lerp(9.6, 13.4, ss(0, .7, i / 7)); return { p: V(Math.sin(a) * r * 1.1, y, Math.cos(a) * r + (i === 0 ? -1 : .4)) }; }, { color: 0xfffaf4, wrap: false })); }      // 열린 지퍼 사이로 보이는 흰 티
   // 팔과 동그란 주먹
   const moved = new Map();
-  o.arms.forEach((A0, i) => {
+  const addArm = (A0, i, g) => {
     const [E, H] = A0, from = g.length;
     const s = i ? 1 : -1, S = V(s * 10.5, 35, 0), e = V(E[0] * s, E[1], E[2]), h = V(H[0] * s, H[1], H[2]), w = e.clone().lerp(h, .74), arm = p => Math.min(1, p.distanceTo(S) / 36), mid = S.clone().lerp(e, .55), st = (p, r, a) => [p.x, p.y, p.z, r, r, a];
     g.push(tube([st(S, 5.6, .9), st(mid, 6), st(e.clone().lerp(S, .16), 5.9), st(e.clone().lerp(w, .22), 5.7), st(e.clone().lerp(w, .7), 5.3), st(w, 5.5, .92), st(w.clone().lerp(h, .12), 3.6, .6)], sg(11), { part: P.TOP, arm }));
@@ -109,7 +124,14 @@ function person(o, D) {
       g.push(grid(5, 10, (r, f) => { const q = at(41 - r / 4 * 21), z = Math.sin(f * 7) * 2.6 * f; return { p: V(q.x + f * 31, q.y + Math.sin(f * 5) * 1.6 - f * 3, q.z + z), ...cell(6, f, 1 - r / 4), ao: 1 + Math.cos(f * 7) * .1 }; }, { color: 0x7a4fe0, wrap: false, arm: A * 1.15 }));
     }
     const [mx, my, mz, mp] = MOVE.get(A0), v = [mx * s * SIZE, my * SIZE, mz * SIZE, i ? 0 : mp]; for (let k = from; k < g.length; k++) moved.set(g[k], v);
+  };
+  o.arms.forEach((A0, i) => {
+    const n = g.length; addArm(A0, i, g); if (A0 !== UMB || !o.from) return;
+    const was = []; addArm(o.from, i, was);      // 우산을 들기 전 자세까지의 차이를 담아 두면 셰이더가 팔을 들었다 내린다
+    for (let k = n; k < g.length; k++) { const q = g[k].attributes.position, p = was[k - n].attributes.position, d = new Float32Array(q.count * 4); if (p.count === q.count) for (let j = 0; j < q.count; j++) d.set([(p.getX(j) - q.getX(j)) * SIZE, (p.getY(j) - q.getY(j)) * SIZE, (p.getZ(j) - q.getZ(j)) * SIZE, 88], j * 4); g[k].userData.aM = d; }
+    was.forEach(x => { moved.delete(x); x.dispose(); });
   });
+  if (o.umb) g.push(...umbrella(D));
   // 머리 모양과 모자
   const puff = (a, n) => (th, t) => a + Math.abs(Math.sin(th * n + .6)) * .9 * ss(0, .4, t);
   if (o.cap) {
@@ -137,7 +159,7 @@ function person(o, D) {
   }
   if (o.glasses) { for (const s of [-1, 1]) g.push(fix(new THREE.TorusGeometry(7.2, .85, 6, sg(22)).scale(1, .96, 1).rotateY(s * .34).translate(s * 10.2, 59.6, 24), 0x2b3046), fix(new THREE.CylinderGeometry(.7, .7, 19, 5).rotateX(Math.PI / 2).rotateY(s * .22).translate(s * 20.2, 61, 13), 0x2b3046)); g.push(fix(new THREE.CylinderGeometry(.75, .75, 5, 5).rotateZ(Math.PI / 2).translate(0, 60.4, 26), 0x2b3046)); }
   if (o.marks) for (const [x, y, a, l] of [[-33, 82, .95, 7], [-26, 91, .45, 9]]) { const u = V(-Math.sin(a), Math.cos(a), 0); g.push(tube([[x, y, 0, .5], [x + u.x * l * .3, y + u.y * l * .3, 0, 1.4], [x + u.x * l, y + u.y * l, 0, 2.4, 1.6], [x + u.x * (l + 1.6), y + u.y * (l + 1.6), 0, .2]], 7, { color: 0x8a63f0, arm: 1 })); }      // 응원 소리 표시
-  g.forEach(x => { const n = x.attributes.position.count, v = moved.get(x) || [0, 0, 0, 0], a = new Float32Array(n * 4); for (let i = 0; i < n; i++) a.set(v, i * 4); x.setAttribute('aM', new THREE.BufferAttribute(a, 4)); });
+  g.forEach(x => { const n = x.attributes.position.count, v = moved.get(x) || [0, 0, 0, 0], a = x.userData.aM || new Float32Array(n * 4); if (!x.userData.aM) for (let i = 0; i < n; i++) a.set(v, i * 4); x.setAttribute('aM', new THREE.BufferAttribute(a, 4)); });
   const m = mergeGeometries(g), q = m.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, q.getY(i) + (o.baby ? 0 : LEG) * Math.min(1, Math.max(0, (q.getY(i) - 5) / 11)));      // 다리만 늘여 키를 키운다
   g.forEach(x => x.dispose()); m.scale(SIZE, SIZE, SIZE); return m;
 }
@@ -148,6 +170,7 @@ const HOLDERS = [
   { face: 3, worry: [COME_LAG, COME_LAG], hair: 'long', top: 0x7a4fe0, bot: 0x343b58, hood: 1, skin: 0xfdd2b8, hairC: 0x6e4433 },
 ];
 const BABY = { face: 0, arms: [UP, UP], hair: 'baby', baby: 1, top: 0xffd45e, bot: 0xffd45e };
+const glCol = h => { const c = new THREE.Color(h); return `vec3(${[c.r, c.g, c.b].map(v => v.toFixed(4)).join(', ')})`; }, UMB_C = [0xffd23f, 0xff7a8a, 0x4f9dff, 0x5fd3b4, 0xa98bf2, 0xffa552].map(glCol), glHand = leg => `vec3(${[UMB_H.x, UMB_H.y + leg, UMB_H.z].map(v => (v * SIZE).toFixed(3)).join(', ')})`;
 const TOPS = [0x2a3656, 0xf3e6d3, 0x2f73ea, 0x7a4fe0, 0xc9ccd8, 0x2f8f5f, 0xf58fb0, 0x5fc3b8, 0xffc95c, 0x86b6f5], SKINS = [0xffdcc6, 0xfdd2b8, 0xffe3d2, 0xf2bd98, 0xc98a63], HAIRS = [0x2d2329, 0x3a2a2a, 0x4a2f2a, 0x33303c, 0x6e4433];
 
 /** 체커 로고: 비스듬한 네모 칸. (x, y) 가운데, s 칸 크기 */
@@ -200,23 +223,31 @@ function sheet(kid = false, worry = false) {
 
 export const MAX_PEOPLE = 96, KID_SCALE = .52;
 export function createPeople(parent) {
-  const uT = { value: 0 }, uCheer = { value: 0 }, uFill = { value: .3 }, CAP = 20;
+  const uT = { value: 0 }, uUmb = { value: 0 }, uCheer = { value: 0 }, uFill = { value: .3 }, CAP = 20;
   const makeMat = (kid, still = false, worry = false) => { const mat = new THREE.MeshStandardMaterial({ map: sheet(kid || worry, worry), vertexColors: true, roughness: .72, side: THREE.DoubleSide });
   mat.customProgramCacheKey = () => (kid ? 'kid' : worry ? 'beckon' : still ? 'still' : 'people');
   mat.onBeforeCompile = s => {
-    s.uniforms.uT = uT; s.uniforms.uCheer = uCheer; s.uniforms.uFill = uFill;
-    s.vertexShader = 'attribute vec3 aP, iTop, iBot, iSkin, iHair; attribute vec4 aM; uniform float uT, uCheer; varying float vPh;\n' + s.vertexShader
+    s.uniforms.uT = uT; s.uniforms.uCheer = uCheer; s.uniforms.uFill = uFill; s.uniforms.uUmb = uUmb;
+    s.vertexShader = 'attribute vec3 aP, iTop, iBot, iSkin, iHair; attribute vec4 aM; uniform float uT, uCheer, uUmb; flat varying float vPh;\n' + s.vertexShader
       .replace('#include <color_vertex>', `#include <color_vertex>
-        vColor = (aP.x < 0.5 ? color : aP.x < 1.5 ? iTop : aP.x < 2.5 ? iBot : aP.x < 3.5 ? iSkin : iHair) * aP.y;`)
+        vColor = (aP.x < 0.5 ? color : aP.x < 1.5 ? iTop : aP.x < 2.5 ? iBot : aP.x < 3.5 ? iSkin : aP.x < 4.5 ? iHair : umbTint(fract(instanceMatrix[3][0] * 0.618 + instanceMatrix[3][2] * 0.377))) * aP.y;`)
+      .replace('void main() {', `vec3 umbTint(float h) { h *= 6.0; return h < 1.0 ? ${UMB_C[0]} : h < 2.0 ? ${UMB_C[1]} : h < 3.0 ? ${UMB_C[2]} : h < 4.0 ? ${UMB_C[3]} : h < 5.0 ? ${UMB_C[4]} : ${UMB_C[5]}; }
+      void main() {`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float ph = fract(instanceMatrix[3][0] * 0.271 + instanceMatrix[3][2] * 0.366) * 6.2832; vPh = ph;
+        vec3 mv = aM.xyz;
+        if (aM.w > 50.0) {      // 팔을 들고(raise) → 손에서 우산이 쑥 올라와(rise) → 활짝 펴진다(open). 접을 때는 거꾸로. 사람마다 조금씩 늦게
+          float s0 = clamp(uUmb * 1.6 - ph * 0.095, 0.0, 1.0), rise = smoothstep(0.26, 0.54, s0), q = clamp((s0 - 0.54) / 0.46, 0.0, 1.0), open = 1.0 + 1.9 * pow(q - 1.0, 3.0) + 0.9 * pow(q - 1.0, 2.0); mv = vec3(0.0);
+          if (aM.w < 95.0) transformed += aM.xyz * (1.0 - smoothstep(0.0, 0.3, s0));
+          else { transformed += aM.xyz * (1.0 - open); vec3 hd = ${glHand(LEG)}; transformed = hd + (transformed - hd) * rise; }
+        }
         float go = max(uCheer, 0.62 * smoothstep(0.25, 0.7, sin(uT * 0.8 + ph * 3.0)));                       // 평소엔 번갈아, 환호할 땐 다 같이 뛴다
         float b = fract(uT * 1.75 + ph), air = 4.0 * b * (1.0 - b), land = pow(1.0 - air, 5.0);
         float sq = 1.0 + 0.02 * sin(uT * 3.1 + ph) + go * (0.05 * air - 0.09 * land); transformed.y = transformed.y * sq + go * air * 5.2; transformed.xz *= 2.0 - sq;      // 웅크렸다 폴짝
-        float w = aP.z * aP.z; transformed += aM.xyz * w * sin(uT * (6.0 + 1.5 * sin(ph * 5.0)) + ph + aM.w) * (0.75 + 0.35 * uCheer);
+        float w = aP.z * aP.z; transformed += mv * w * sin(uT * (6.0 + 1.5 * sin(ph * 5.0)) + ph + aM.w) * (0.75 + 0.35 * uCheer);
         transformed.y += w * go * air * 1.2; transformed.x += sin(uT * 1.9 + ph) * 0.045 * position.y;`);
     s.fragmentShader = s.fragmentShader.replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
-      uniform float uFill, uT, uCheer; varying float vPh;
+      uniform float uFill, uT, uCheer; flat varying float vPh;
       /* 얼굴: 눈 높이만 납작하게 눌러 깜빡이고, 윗입술을 고정한 채 입을 여닫는다. 좌표는 머리 도형과 같은 단위 */
       vec4 faceAt(vec2 uv) {
         vec2 dx = dFdx(uv), dy = dFdy(uv); float shut = 0.0;
@@ -241,16 +272,16 @@ export function createPeople(parent) {
     /* 아기를 안고 있을 때는 뛰거나 흔들지 않는다 */
     if (still) s.vertexShader = s.vertexShader.replace(/float go = max[^;]*;/, 'float go = 0.0;').replace(/transformed\.x \+= sin\(uT \* 1\.9[^;]*;/, '');
     /* 이리 와 손짓: 손을 앞으로 들었다가 아래로 쓸어 당긴다 (앞뒤와 위아래의 박자가 어긋나 타원을 그린다) */
-    if (worry) s.vertexShader = s.vertexShader.replace(/transformed \+= aM\.xyz \* w \* sin[^;]*;/, 'float bq = uT * 7.5 + aM.w; transformed += w * vec3(aM.x * cos(bq), aM.y * sin(bq), aM.z * cos(bq - 0.5));');
+    if (worry) s.vertexShader = s.vertexShader.replace(/transformed \+= mv \* w \* sin[^;]*;/, 'float bq = uT * 7.5 + aM.w; transformed += w * vec3(mv.x * cos(bq), mv.y * sin(bq), mv.z * cos(bq - 0.5));');
     /* 아기 표정(iMood): 0 보통, 1 활짝 웃음, 2 울음. 웃거나 울 때는 깜빡이지 않는다 */
     if (kid) {
-      s.vertexShader = s.vertexShader.replace('attribute float iWalk;', 'attribute float iWalk, iMood; varying float vMood;').replace('vPh = ph;', 'vPh = ph; vMood = iMood;');
-      s.fragmentShader = s.fragmentShader.replace('varying float vPh;', 'varying float vPh, vMood;').replace('float c = floor(uv.x * 4.0),', 'float c = floor(vMood + 0.5),').replace('else if (abs(y - 59.4) < 4.9', 'else if (c < 0.5 && abs(y - 59.4) < 4.9').replace('say = max(uCheer,', 'say = max(max(uCheer, step(0.5, c)),');
+      s.vertexShader = s.vertexShader.replace('attribute float iWalk;', 'attribute float iWalk, iMood; flat varying float vMood;').replace('vPh = ph;', 'vPh = ph; vMood = iMood;');
+      s.fragmentShader = s.fragmentShader.replace('flat varying float vPh;', 'flat varying float vPh, vMood;').replace('float c = floor(uv.x * 4.0),', 'float c = floor(vMood + 0.5),').replace('else if (abs(y - 59.4) < 4.9', 'else if (c < 0.5 && abs(y - 59.4) < 4.9').replace('say = max(uCheer,', 'say = max(max(uCheer, step(0.5, c)),');
     }
   }; return mat; }, mat = makeMat(false);
-  const cache = {}, geo = (k, D) => cache[k + ':' + D] ||= person(KINDS[k], D), attr = () => new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
+  const cache = {}, geo = (k, D, umb = false) => cache[k + ':' + D + umb] ||= person(umb ? { ...KINDS[k], umb } : KINDS[k], D), attr = () => new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
   const meshes = KINDS.map((k, i) => { const m = new THREE.InstancedMesh(geo(i, .6), mat, CAP); m.frustumCulled = false; m.count = 0; m.receiveShadow = true; m.userData = { inst: { iTop: attr(), iBot: attr(), iSkin: attr(), iHair: attr() }, n: 0 }; parent.add(m); return m; });
-  const use = (m, i, D) => { const g = geo(i, D); for (const k in m.userData.inst) g.setAttribute(k, m.userData.inst[k]); m.geometry = g; };
+  let wet = false, dense = .6; const use = (m, i, D) => { const g = geo(i, D, wet); for (const k in m.userData.inst) g.setAttribute(k, m.userData.inst[k]); m.geometry = g; };
   meshes.forEach((m, i) => use(m, i, .6));
   /* 아기 3명: 크기는 어른 관중의 절반. 매 프레임 위치를 정한다 */
   const kids = new THREE.InstancedMesh(person(BABY, .8), makeMat(true), 3), kM = new THREE.Matrix4(), kQ = new THREE.Quaternion(), kE = new THREE.Euler(0, 0, 0, 'YXZ'), kP = V(0, 0, 0), kS = V(1, 1, 1).multiplyScalar(KID_SCALE);
@@ -268,6 +299,9 @@ export function createPeople(parent) {
   const steps = HOLDERS.map(() => { const m = new THREE.Mesh(new THREE.BoxGeometry(12, 1, 6), new THREE.MeshStandardMaterial({ color: 0x7a4fe0, roughness: .6 })); m.receiveShadow = true; kids.add(m); return m; });
   const stood = [], hAt = HOLDERS.map(() => V(1e6, 0, 1e6)), zero = new THREE.Matrix4().makeScale(0, 0, 0); let crowded = false;
   const clearSpots = () => { crowded = false; stood.forEach(o => { const x = o.x + parent.position.x, z = o.z + parent.position.z; o.m.setMatrixAt(o.n, hAt.some(h => Math.hypot(h.x - x, h.z - z) < 14) ? zero : o.at); o.m.instanceMatrix.needsUpdate = true; }); };
+  /* 비 오는 날의 모습은 처음 비가 올 때(또는 한가할 때 미리) 만들어 두고 갈아 끼운다. 아기는 비가 오면 품으로 돌아가므로 우산이 없다 */
+  const share2 = (from, to, names) => { for (const n of names) to.setAttribute(n, from.attributes[n]); return to; }, TINT = ['iTop', 'iBot', 'iSkin', 'iHair'];
+  const wear = holders.flatMap((h, i) => h.map((m, j) => [m, () => person({ ...HOLDERS[i], ...(j ? { face: 0, arms: HOLDERS[i].worry } : { arms: [HOLD, HOLD] }), umb: 1 }, .8), TINT])).map(([m, make, names]) => { const dry = m.geometry; let g = null; return { m, dry, get wet() { return g ||= share2(dry, make(), names); }, get done() { return !!g; } }; });
   let share = 1, cheer = 0;
   const count = () => meshes.forEach(m => { m.count = Math.ceil(m.userData.n * share); });
   return {
@@ -295,7 +329,11 @@ export function createPeople(parent) {
       meshes.forEach(m => { m.instanceMatrix.needsUpdate = true; for (const k in m.userData.inst) m.userData.inst[k].needsUpdate = true; }); count();
     },
     setNight(on) { uFill.value = on ? .1 : .3; },
-    setQuality(q) { share = [.6, .85, 1][q]; meshes.forEach((m, i) => { use(m, i, q ? 1 : .6); m.castShadow = q > 1; }); count(); },
+    /** 우산을 편 정도 0~1. 0 보다 크면 우산을 든 모습으로, 0 이면 원래 모습으로 */
+    openUmbrella(k) { uUmb.value = k; const on = k > 0; if (wet === on) return; wet = on; meshes.forEach((m, i) => use(m, i, dense)); wear.forEach(w => { w.m.geometry = on ? w.wet : w.dry; }); },
+    /** 우산 든 모습을 하나만 미리 만든다. 더 만들 것이 없으면 false */
+    warm() { for (let i = 0; i < KINDS.length; i++) if (!cache[i + ':' + dense + 'true']) { geo(i, dense, true); return true; } const w = wear.find(x => !x.done); return !!(w && w.wet); },
+    setQuality(q) { share = [.6, .85, 1][q]; dense = q ? 1 : .6; meshes.forEach((m, i) => { use(m, i, dense); m.castShadow = q > 1; }); count(); },
     cheer(k) { cheer = Math.max(cheer, k); },
     tick(dt) { if (crowded) clearSpots(); uT.value += dt; cheer = Math.max(0, cheer - dt * .35); uCheer.value = Math.min(1, cheer); },
   };

@@ -9,7 +9,7 @@ export function initAudio() {
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = .6; g.gain.value = 0; f.connect(g).connect(out);
     const osc = [[1, 'sawtooth', .5], [2.02, 'square', .16], [5.03, 'triangle', .3]].map(([m, t, v]) => { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = t; a.gain.value = v; o.connect(a).connect(f); o.start(); return { o, m }; });   // 모터 + 기어 물림
-    eng = { g, f, osc, gear: loop('bandpass', 3000, 1.4), roll: loop('bandpass', 5200, 3), crowd: loop('bandpass', 700, .5) };
+    eng = { g, f, osc, gear: loop('bandpass', 3000, 1.4), roll: loop('bandpass', 5200, 3), crowd: loop('bandpass', 700, .5), rain: loop('lowpass', 2600, .3), patter: loop('bandpass', 6200, .8) };
   } catch { ctx = null; }
 }
 /** 매 프레임: v = 속도, load = 롤러가 벽을 누르는 정도(0~1), air = 공중, crowd = 관중 소리(0~1) */
@@ -19,6 +19,8 @@ export function engine({ on, v = 0, load = 0, air = false, crowd = 0 }) {
   eng.g.gain.setTargetAtTime(k * .055, t, .08); eng.gear.g.gain.setTargetAtTime(k * (air ? .004 : .004 + v * .00035), t, .05); eng.gear.f.frequency.setTargetAtTime(1600 + v * 40, t, .06);
   eng.roll.g.gain.setTargetAtTime(k * (air ? 0 : Math.min(1, load) * .05), t, .04); eng.crowd.g.gain.setTargetAtTime(muted ? 0 : crowd * .05, t, .35);
 }
+/** 빗소리 0~1 */
+export function rainSound(k) { if (!ctx || !eng) return; const t = now(), v = muted ? 0 : k; eng.rain.g.gain.setTargetAtTime(v * .045, t, .6); eng.patter.g.gain.setTargetAtTime(v * .022, t, .6); }
 function burst(freq, dur, vol, q = 1, type = 'bandpass', delay = 0) {
   if (!ctx || muted) return; const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = now() + delay; s.buffer = noise; f.type = type; f.frequency.value = freq; f.Q.value = q;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(f).connect(g).connect(out); s.start(t, Math.random()); s.stop(t + dur);
@@ -47,6 +49,15 @@ export const sfx = {
   giggle: k => { for (let i = 0; i < 4; i++) setTimeout(() => sweep(620 + i * 40, 1050 - i * 60, .1, 'sine', .11 * k), i * 115); },      // 아기 웃음
   drop: () => { burst(240, .1, .4, .8, 'lowpass'); burst(1800, .05, .2, 2); },
 };
+/** 녹음 파일을 받아 풀어 둔다. 실패하면 null */
+export async function loadClip(url) {
+  try { const r = await fetch(url); return r.ok && ctx ? await ctx.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; }
+}
+/** 녹음 재생. stop() 은 툭 끊기지 않게 짧게 줄이며 멈춘다 */
+export function playClip(buf, vol = 1) {
+  if (!ctx || !buf || muted) return null; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; g.gain.value = vol; s.connect(g).connect(out); s.start(now());
+  return { stop() { const t = now(); g.gain.setTargetAtTime(0, t, .02); try { s.stop(t + .12); } catch { /* 이미 끝남 */ } } };
+}
 /** 앱을 내리거나 창을 가리면 합성음을 통째로 멈춘다 (화면 갱신이 멈춰도 모터음은 계속 울리므로) */
 export function pauseAudio(on) { if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => { }); }
 export const setMuted = m => { muted = m; if (m) engine({ on: false }); };

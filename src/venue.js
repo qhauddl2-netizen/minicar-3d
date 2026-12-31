@@ -1,6 +1,7 @@
 // 야외 경기장: 광장 보도블록 · 잔디와 나무 · 광고 펜스 · 천막 정비석 · 가로등 · 먼 산과 도시. 하늘은 sky.js, 관중은 people.js.
 // 색은 밝고 부드러운 장난감 느낌으로 맞춘다: 라일락 회색 바닥, 연둣빛 나무, 흰 구름, 파랑·흰색·먹색 배너.
 import * as THREE from 'three';
+import { shaftGeo, shaftMat } from './lightshaft.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSky } from './sky.js';
 import { createPeople, checkerLogo, MAX_PEOPLE } from './people.js';
@@ -83,6 +84,7 @@ function cumulusTex() {
 }
 const radial = (a, b) => tex(128, 128, (g, w) => { const q = g.createRadialGradient(64, 64, 2, 64, 64, 63); q.addColorStop(0, a); q.addColorStop(.35, b); q.addColorStop(1, b.replace(/[\d.]+\)$/, '0)')); g.fillStyle = q; g.fillRect(0, 0, w, w); });
 
+const lerpN = (a, b, t) => a + (b - a) * t;
 export function createVenue(scene, renderer) {
   const group = new THREE.Group(); scene.add(group); const sky = createSky(scene, renderer), people = createPeople(group);
   /* 바닥: 큰 얼룩 잡음을 곱해 같은 무늬가 반복돼 보이지 않게 한다 */
@@ -134,6 +136,7 @@ export function createVenue(scene, renderer) {
   /* 가로등: 밤에는 바닥에 빛 웅덩이가 생긴다(실제 광원을 늘리지 않아 가볍다) */
   const lampGeo = mergeGeometries([new THREE.CylinderGeometry(1.5, 2.2, 150, 8).translate(0, 75, 0), new THREE.CylinderGeometry(3.6, 4.2, 7, 10).translate(0, 3.5, 0), new THREE.CylinderGeometry(.9, .9, 26, 6).rotateX(Math.PI / 2 - .12).translate(0, 150, 12), new THREE.BoxGeometry(7, 2, 17).translate(0, 151.6, 28)]);
   const lamps = inst(lampGeo, new THREE.MeshStandardMaterial({ color: 0x343b5a, roughness: .55 }), 24), bulbM = new THREE.MeshBasicMaterial({ color: 0xdfe3e8 }), bulbs = inst(new THREE.BoxGeometry(5.6, .5, 14).translate(0, 150.4, 28), bulbM, 24);
+  const shafts = inst(shaftGeo(6, 62, 149, 24).translate(0, 149.8, 28), shaftMat(0xffc987, .36, 1.3), 24); shafts.visible = false; shafts.renderOrder = 4; shafts.frustumCulled = false;      // 공기 중에 퍼지는 빛줄기
   const blob = (m, n, y) => { const i = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, n); i.userData.y = y; return i; };
   const poolM = new THREE.MeshBasicMaterial({ map: radial('rgba(255,205,140,.5)', 'rgba(255,180,105,.24)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 }), pools = blob(poolM, 24, .05);
   const shadeM = new THREE.MeshBasicMaterial({ map: radial('rgba(10,14,20,.62)', 'rgba(10,14,20,.34)'), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), shades = blob(shadeM, NT * 2 + MAX_PEOPLE, .02);
@@ -159,7 +162,7 @@ export function createVenue(scene, renderer) {
     const fx = (x1 - x0) / 2, fz = (z1 - z0) / 2, hx = fx + 250, hz = fz + 250, r = seeded(4321), m4 = new THREE.Matrix4(), qn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color();
     const put = (m, x, y, z, ry, sx, sy = sx, sz = sx) => m.setMatrixAt(m.count++, m4.compose(v.set(x, y, z), qn.setFromAxisAngle(up, ry), s3.set(sx, sy, sz)));
     group.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); wipe(shell); tile(plaza, hx * 2, hz * 2, 43.7); tile(grass, 7400, 7400, 74);
-    const all = [...trees.flat(), bush, pits, lamps, bulbs, pools, shades, ...flags]; all.forEach(m => { m.count = 0; });
+    const all = [...trees.flat(), bush, pits, lamps, bulbs, shafts, pools, shades, ...flags]; all.forEach(m => { m.count = 0; });
     const slab = (w, h, d, x, y, z, ry, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.y = ry; o.receiveShadow = true; shell.add(o); return o; };
     for (const [len, x, z, ry] of [[fx * 2, 0, -fz, 0], [fx * 2, 0, fz, 0], [fz * 2, -fx, 0, Math.PI / 2], [fz * 2, fx, 0, Math.PI / 2]]) {      // 광고 펜스
       const o = slab(len, FENCE_H, 1.4, x, FENCE_H / 2, z, ry, bannerM), a = o.geometry.attributes.uv; o.castShadow = true; o.userData.ad = true; for (let i = 16; i < 24; i++) a.setX(i, a.getX(i) * Math.max(1, Math.round(len / 44)) / BANNERS.length); for (let i = 0; i < 16; i++) a.setXY(i, (BANNERS.length - .8) / BANNERS.length, .02);
@@ -182,19 +185,28 @@ export function createVenue(scene, renderer) {
     ring(24, 75, .8, (x, z, i) => { if (i % 5 < 3) tree(x + (r() - .5) * 90, z + (r() - .5) * 90, i); }); ring(38, 480, .9, (x, z, i) => tree(x + (r() - .5) * 300, z + (r() - .5) * 300, i));
     ring(110, 22, .3, (x, z) => { const w = 44 + r() * 22; put(bush, x, -13 - r() * 4, z, r() * 6.3, w, 42 + r() * 12, w); bush.setColorAt(bush.count - 1, col.setHSL(.25 + r() * .06, .4, .8 + r() * .12)); });
     ok.forEach(p => put(shades, p.x, .02, p.z, 0, 14, 1, 12));
-    const nL = Math.min(24, Math.max(8, Math.round((fx + fz) / 55) * 2)), hp = []; ring(nL, -118, 0, (x, z) => { const ry = Math.abs(x) / hx > Math.abs(z) / hz ? (x > 0 ? -Math.PI / 2 : Math.PI / 2) : z > 0 ? Math.PI : 0; put(lamps, x, 0, z, ry, 1); put(bulbs, x, 0, z, ry, 1); const lx = x + Math.sin(ry) * 28, lz = z + Math.cos(ry) * 28; put(pools, lx, .05, lz, 0, 330, 1, 330); hp.push(lx, 149, lz); });
+    const nL = Math.min(24, Math.max(8, Math.round((fx + fz) / 55) * 2)), hp = []; ring(nL, -118, 0, (x, z) => { const ry = Math.abs(x) / hx > Math.abs(z) / hz ? (x > 0 ? -Math.PI / 2 : Math.PI / 2) : z > 0 ? Math.PI : 0; put(lamps, x, 0, z, ry, 1); put(bulbs, x, 0, z, ry, 1); put(shafts, x, 0, z, ry, 1); const lx = x + Math.sin(ry) * 28, lz = z + Math.cos(ry) * 28; put(pools, lx, .05, lz, 0, 330, 1, 330); hp.push(lx, 149, lz); });
     halo.geometry.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
     all.forEach(m => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+  }
+  /* 비: k 흐린 정도, w 바닥 물기 (0~1). 하늘과 안개가 흐려지고 바닥이 젖어 은은하게 빛난다 */
+  const fogC = new THREE.Color(), WET = [plaza.material, bannerM];
+  WET.forEach(m => { m.userData.dry = m.roughness; }); let wetK = 0, wetW = 0;
+  function setWet(k, w = wetW) {
+    wetK = k; wetW = w; sky.setWet(k); plaza.material.roughness = lerpN(plaza.material.userData.dry, .34, w); plaza.material.color.setScalar(1 - w * .3); bannerM.roughness = lerpN(bannerM.userData.dry, .3, w);
+    scene.fog.color.setHex(night ? 0x111a36 : 0xcfe3fb).lerp(fogC.setHex(night ? 0x1a2032 : 0xb4c0cd), k); scene.fog.near = (night ? 300 : 420) * (1 - k * .4); scene.fog.far = (night ? 5200 : 6500) * (1 - k * .5);
+    cloudM.color.setHex(night ? 0x2c3a63 : 0xffffff).multiplyScalar(night ? 1 - k * .5 : 1.18 - k * .66); skyline.material.color.setScalar(1 - k * .3); leafM.color.setScalar(1 - k * .16);
   }
   function setNight(on) {
     if (night === on) return; night = on; sky.setNight(on);
     scene.fog = new THREE.Fog(on ? 0x111a36 : 0xcfe3fb, on ? 300 : 420, on ? 5200 : 6500);
-    skyline.material.map = on ? skyT.night : skyT.day; pools.visible = halo.visible = on; shadeM.opacity = on ? .7 : .62; people.setNight(on); cloudM.color.setHex(on ? 0x2c3a63 : 0xffffff).multiplyScalar(on ? 1 : 1.18); cloudM.opacity = on ? .55 : 1;
+    skyline.material.map = on ? skyT.night : skyT.day; pools.visible = halo.visible = shafts.visible = on; shadeM.opacity = on ? .7 : .62; people.setNight(on); cloudM.color.setHex(on ? 0x2c3a63 : 0xffffff).multiplyScalar(on ? 1 : 1.18); cloudM.opacity = on ? .55 : 1;
     bulbM.color.setHex(on ? 0xffd9a0 : 0xdfe3e8).multiplyScalar(on ? 5 : 1); bannerM.emissiveIntensity = on ? .1 : .14;
     if (on) { neonA.color.setHex(0x22d3c5).multiplyScalar(2.4); neonB.color.setHex(0x8a63f0).multiplyScalar(2.4); } else { neonA.color.setHex(0xf7f8ff); neonB.color.setHex(0xf7f8ff); }      // 낮에는 흰 마감, 밤에는 빛나는 띠
+    setWet(wetK);
   }
   return {
-    group, layout, setNight, people, rect, get lightDir() { return sky.lightDir; },
+    group, layout, setNight, setWet, setBow: sky.setBow, people, rect, get lightDir() { return sky.lightDir; },
     setQuality(q) { people.setQuality(q); },      // 깃발·가로등은 키가 커서 그림자가 계산 범위를 벗어나 잘려 보이므로 그림자를 드리우지 않는다
     /** 광선이 닿은 곳이 주소가 걸린 광고면 { url, distance } */
     adAt(ray) {

@@ -30,12 +30,12 @@ const CLOUD = `uniform sampler2D uNoise; uniform float uT; uniform float uN;
   float ccov(float n) { return smoothstep(mix(0.62, 0.55, uN), mix(0.84, 0.8, uN), n); }`;
 
 export function createSky(scene, renderer) {
-  const noise = noiseTex(), N = { value: 0 }, T = { value: 40 };
+  const noise = noiseTex(), N = { value: 0 }, T = { value: 40 }, W = { value: 0 }, B = { value: 0 };
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uNoise: { value: noise }, uMoonT: { value: moonTex() }, uT: T, uN: N, uSun: { value: SUN_DIR }, uMoon: { value: MOON_DIR }, uEnv: { value: 0 } },
+    uniforms: { uNoise: { value: noise }, uMoonT: { value: moonTex() }, uT: T, uN: N, uSun: { value: SUN_DIR }, uMoon: { value: MOON_DIR }, uEnv: { value: 0 }, uWet: W, uBow: B },
     vertexShader: `varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,      // 카메라를 따라다니는 무한히 먼 배경
-    fragmentShader: `varying vec3 vD; uniform sampler2D uMoonT; uniform vec3 uSun; uniform vec3 uMoon; uniform float uEnv; ${CLOUD}
+    fragmentShader: `varying vec3 vD; uniform sampler2D uMoonT; uniform vec3 uSun; uniform vec3 uMoon; uniform float uEnv; uniform float uWet; uniform float uBow; ${CLOUD}
       void main() {
         vec3 d = normalize(vD); float y = max(d.y, 0.0), s = max(dot(d, uSun), 0.0), m = max(dot(d, uMoon), 0.0); vec3 col;
         float h = pow(1.0 - y, 3.2);
@@ -58,6 +58,14 @@ export function createSky(scene, renderer) {
           vec3 ngt = mix(vec3(0.018, 0.024, 0.048), vec3(0.06, 0.075, 0.125), lit) + vec3(0.3, 0.36, 0.5) * pow(m, 40.0) * 0.5 * (1.0 - thick * 0.7);
           col = mix(col, mix(day, ngt, uN), c * mix(0.8, 0.72, uN));
         } else col = mix(col, mix(vec3(0.55, 0.54, 0.6), vec3(0.012, 0.014, 0.024), uN), smoothstep(0.0, -0.06, d.y));
+        if (uWet > 0.0) {      // 비구름: 낮게 깔린 회색 구름이 하늘을 덮는다
+          vec2 p = cuv(d); float n = cden(p * 0.7) * 0.7 + cden(p * 1.9 + 3.0) * 0.3; vec3 lo = mix(vec3(0.27, 0.33, 0.42), vec3(0.010, 0.013, 0.024), uN), hi = mix(vec3(0.60, 0.67, 0.76), vec3(0.036, 0.044, 0.070), uN);
+          col = mix(col, mix(mix(lo, hi, smoothstep(0.25, 0.75, n)), hi, pow(1.0 - y, 5.0)), uWet * step(0.0, d.y));
+        }
+        if (uBow > 0.0 && d.y > 0.0) {      // 비 갠 뒤의 무지개: 해 반대편 하늘에 바깥이 빨강
+          float q = (acos(clamp(dot(d, vec3(-0.755, -0.208, -0.622)), -1.0, 1.0)) - 0.60) / 0.085;
+          if (q > 0.0 && q < 1.0) { vec3 hue = clamp(abs(fract((1.0 - q) * 0.78 + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); col = mix(col, hue * 0.75 + 0.25, uBow * (1.0 - uN) * 0.62 * smoothstep(0.0, 0.25, q) * smoothstep(1.0, 0.75, q) * smoothstep(0.0, 0.08, d.y)); }
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -93,6 +101,8 @@ export function createSky(scene, renderer) {
   const env = { day: bake(false), night: bake(true) }; N.value = 0;
   return {
     noise, lightDir: SUN_DIR.clone(),
+    setBow(k) { B.value = k; },
+    setWet(k) { W.value = k; stars.visible = N.value > 0 && k < .6; scene.environmentIntensity = (N.value ? 1.1 : .42) * (1 - k * (N.value ? .35 : .1)); },
     setNight(on) { N.value = on ? 1 : 0; stars.visible = on; this.lightDir.copy(on ? MOON_LIGHT : SUN_DIR); scene.environment = on ? env.night : env.day; scene.environmentIntensity = on ? 1.1 : .42; scene.background = null; },
     tick(dt) { T.value += dt; stars.material.uniforms.uPx.value = renderer.getPixelRatio(); },
   };

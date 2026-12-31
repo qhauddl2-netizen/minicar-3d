@@ -260,6 +260,7 @@
   #nick { width:120px; }
   /* 배경음악 켜기/끄기: 홈·경기 화면은 왼쪽 아래, 방 화면은 오른쪽 아래 */
   #bgmBtn { position:fixed; left:18px; bottom:18px; z-index:6; width:52px; height:52px; padding:0; margin:0; border-radius:50%; font-size:19px; line-height:1; display:flex; align-items:center; justify-content:center; }
+  #castBtn { position:absolute; left:18px; bottom:80px; z-index:3; width:52px; height:52px; padding:0; margin:0; border-radius:50%; line-height:1; display:flex; align-items:center; justify-content:center; pointer-events:auto; } #castBtn .ic { width:26px; height:26px; margin:0; } #castBtn.off { filter:grayscale(.8) brightness(.85); }
   #bgmBtn .ic { width:26px; height:26px; margin:0; }
   #bgmBtn.off { filter:grayscale(.8) brightness(.85); }
   #editor:not(.hide) ~ #bgmBtn { left:auto; right:16px; bottom:16px; }
@@ -408,6 +409,7 @@
     #mobPlist .pl-sub { font-size:12px; margin-top:0; line-height:1.2; }
     #mobPlist .pl-empty { margin:3px 0; padding:3px; border-width:1px; font-size:12px; }
     #editor:not(.hide) ~ #bgmBtn { left:calc(12px + env(safe-area-inset-left)); right:auto; bottom:auto; top:calc(64px + env(safe-area-inset-top)); width:40px; height:40px; font-size:17px; }
+    #castBtn { width:44px; height:44px; left:calc(8px + env(safe-area-inset-left)); bottom:calc(62px + env(safe-area-inset-bottom)); }
     #bgmBtn { width:44px; height:44px; left:calc(8px + env(safe-area-inset-left)); bottom:calc(10px + env(safe-area-inset-bottom)); }
     #mtabs .mtab { flex:1; margin:0; padding:10px 6px; font-size:13px; border-radius:12px; position:relative; }
     .mtab .dot { display:none; position:absolute; right:9px; top:7px; width:9px; height:9px; border-radius:50%; background:#6dffa8; box-shadow:0 0 0 2px rgba(0,0,0,.4); }
@@ -592,6 +594,8 @@
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.2 2.6 1.4 21.4h2L7.2 2.6z"/><path fill-rule="evenodd" d="M7.6 4h15.2l-2.3 11.4H5.3zM11 5.3l-.55 2.7h3.1L14.1 5.300zM17.300 5.300l-.55 2.700h3.1l.55-2.700zM13.550 8l-.55 2.700h3.200l.55-2.700zM7.350 8l-.55 2.700H9.900L10.450 8zM9.900 10.700l-.7 3.400h3.100l.7-3.400zM16.200 10.700l-.7 3.400h3.100l.7-3.400z"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.300 4h7.400l1.500 2.600H20A2.500 2.500 0 0 1 22.500 9.100v8.400A2.500 2.500 0 0 1 20 20H4a2.500 2.500 0 0 1-2.500-2.500V9.100A2.500 2.500 0 0 1 4 6.600h2.800zM12 8.400a4.700 4.700 0 1 0 0 9.400 4.700 4.700 0 0 0 0-9.400zm0 2.200a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/></symbol>
   <symbol id="i-exit" viewBox="0 0 24 24"><path d="M5 3h9v3H8v12h6v3H5zM15.500 7.200 20.800 12l-5.300 4.800v-3.300H10v-3h5.500z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3.800 3.800 0 0 0-3.800 3.800v5.400a3.800 3.800 0 0 0 7.600 0V5.800A3.800 3.800 0 0 0 12 2z"/><path d="M5 10.500a7 7 0 0 0 14 0M12 17.500V21.500M8.500 21.500h7" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></symbol>
+  <symbol id="i-micoff" viewBox="0 0 24 24"><path d="M12 2a3.800 3.800 0 0 0-3.800 3.800v5.400a3.800 3.800 0 0 0 7.600 0V5.800A3.800 3.800 0 0 0 12 2z"/><path d="M5 10.500a7 7 0 0 0 14 0M12 17.500V21.500M8.500 21.500h7M3 3l18 18" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></symbol>
   <symbol id="i-snd" viewBox="0 0 24 24"><path d="M3 9v6h4l5.500 4.500v-15L7 9z"/><path d="M15.500 8.500a5 5 0 0 1 0 7M18 5.800a8.800 8.800 0 0 1 0 12.400" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5.500 4.500v-15L7 9z"/><path d="m16 9.500 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></symbol>
 </defs></svg>
@@ -604,6 +608,7 @@
   <button class="hide" id="holdBtn" type="button"></button>
   <div class="hud hide" id="replayTag"><b></b><button class="btn" id="replaySkip">건너뛰기 ▶▶</button></div>
   <div class="hud" id="msg"></div>
+  <button class="btn blue" id="castBtn" aria-label="중계 켜기/끄기"><svg class="ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg></button>
   <div class="hud" id="spd"><div class="nm" id="spdName"></div><span id="spdV">0</span><small> km/h</small><div class="batt" title="배터리"><svg viewBox="0 0 24 34"><path d="M8 0h8v3h3a4 4 0 0 1 4 4v23a4 4 0 0 1-4 4H5a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h3zM13.5 9 6 20h5l-1 8 8-12h-5z" fill-rule="evenodd"/></svg><span><i id="batt"></i></span></div></div>
   <div class="hud" id="help"><span class="hc"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 따라갈 차 선택 (1=나) &nbsp; </span><kbd>C</kbd> 카메라 전환 <kbd>V</kbd> 항공뷰 &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd>·왼쪽 드래그 화면 이동<span class="hc">(놓으면 제자리)</span> &nbsp; 오른쪽 드래그 둘러보기 &nbsp; 휠·<kbd>+</kbd><kbd>-</kbd> 확대 &nbsp; <kbd>0</kbd> 시점 초기화 &nbsp; <kbd>E</kbd> 경기종료 &nbsp; <kbd>M</kbd> 소리</div>
 </div>

@@ -12,7 +12,7 @@ android {
         applicationId "com.uridochampion.race"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
+        versionCode 6
         versionName "1.0"
         buildConfigField 'String', 'REWARD_UNIT', '"ca-app-pub-3940256099942544/5224354917"'   // 구글이 공개한 시험용 보상형 광고
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

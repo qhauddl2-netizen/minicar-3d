@@ -34,3 +34,14 @@ test('화면 갱신 속도나 소식이 늦은 정도가 달라도 결과가 같
     const make = () => makeCar({ kit: KIT_PRESETS[1].kit, seed }, LANE_LAT[seed % 3], 'x', 0), c = make(); c.kids = plan; setGo(c, 900); advanceCar(c, tr, 30, 3, 1e6); setGo(c, 250, make); advanceCar(c, tr, 900, 3, 1e6); assert.equal(c.finishTime, a.c.finishTime); }
 });
 test('들어왔다가 나간다', () => { const tr = buildTrack(PRESETS['입문 오벌']), p = planKids(tr, 3, 3), v = p.visits[0]; assert.ok(visitOut(p, v, v.t - TIME_SCALE) > 20); assert.ok(Math.abs(visitOut(p, v, v.t + 0.1)) < 5); assert.ok(visitOut(p, v, v.t + v.stay + TIME_SCALE * 2) > 40); });
+test('비가 내리면 바로 돌아서고, 오는 동안에는 나오지 않고, 그치면 다시 나온다', () => {
+  const tr = buildTrack(PRESETS['챔피언 서킷']), p = planKids(tr, 7, 3), v = p.visits[0], mid = v.t + v.stay / 2, stand = visitOut(p, v, mid);
+  p.wet = [[mid, mid + 1]]; assert.equal(visitOut(p, v, mid), stand); assert.ok(visitOut(p, v, mid + 1) > stand + 15); assert.ok(visitOut(p, v, mid + 2) > visitOut(p, v, mid + 1));      // 서 있다가 돌아선다
+  p.wet = [[v.t - 3, v.t + 50]]; const a = visitOut(p, v, v.t - 3); assert.ok(Math.abs(visitOut(p, v, v.t - 2.99) - a) < 1); assert.ok(visitOut(p, v, v.t) > a);      // 걸어오다가 돌아선다
+  p.wet = [[-50, 1e4]]; for (const q of p.visits) for (let t = 0; t < 200; t++) assert.equal(visitOut(p, q, t), Infinity);
+  p.wet = [[-9, -4], [mid, mid + 1]]; assert.equal(visitOut(p, v, mid), stand); assert.ok(visitOut(p, v, mid + 1) > stand + 15);      // 비가 두 번 와도 겹치는 비에만 돌아선다
+  const last = p.visits.at(-1); p.wet = [[-50, last.t - 17]]; assert.ok(Math.abs(visitOut(p, last, last.t)) < 20); assert.equal(visitOut(p, v, v.t), Infinity);      // 그친 뒤의 난입은 그대로
+});
+test('비가 끼어들어도 다시 계산한 결과가 같다', () => {
+  const tr = buildTrack(PRESETS['챔피언 서킷']); for (let seed = 1; seed <= 8; seed++) { const plan = planKids(tr, seed, 3); plan.wet = [[plan.visits[1].t + .3, plan.visits[1].t + 2], [plan.visits[3].t - 5, 1e9]]; const a = race(tr, plan, seed % 3, KIT_PRESETS[1].kit, seed, 0.02), b = race(tr, plan, seed % 3, KIT_PRESETS[1].kit, seed, 0.31); assert.equal(a.c.finishTime, b.c.finishTime); assert.deepEqual(a.ev, b.ev); }
+});
