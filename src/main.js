@@ -130,7 +130,7 @@ let skySaid = '', enterT = null;      // enterT: 게임에 들어온 때
 function tellSky(ms, spans) {
   if (mode !== 'race' || resultShown || replay || msgT > 1.2) return;
   for (const [s, e] of spans) {
-    const dry = ms >= e && ms < e + 8e3, id = s + (dry ? 'dry' : 'soon'); if (!dry && !(ms >= s - 8e3 && ms < s - 1e3) || id === skySaid) continue; skySaid = id; if (dry) caster.say('dry');
+    const dry = ms >= e && ms < e + 8e3, id = s + (dry ? 'dry' : 'soon'); if (!dry && !(ms >= s - 8e3 && ms < s - 1e3) || id === skySaid) continue; skySaid = id; caster.say(dry ? 'dry' : 'cloud');
     const kid = dry && kidPlan && kidPlan.visits.some(v => v.t > raceT && recallAt(kidPlan, v) >= v.t);      // 이번 판에 아기가 더 나올 때만 조심하라고 한다
     say(dry ? kid ? '비가 그쳤어요! 아기를 조심하세요 👶' : '비가 그쳤어요!' : '☁️ 곧 비가 와요', dry ? '#ffe28a' : '#a9d8ff');
   }
@@ -1103,21 +1103,24 @@ function poseKids(dt) {
   });
 }
 /* ---- 중계 목소리: 무엇을 언제 말할지는 caster.js, 여기서는 상황만 알린다 ---- */
-const caster = createCaster(store.get('mini4wd.cast', true) !== false); let leadIdx = -1, leadT = 0, lapSaid = false, closeT = 0, stallAt = -1;      // 지금 1등 · 1등이 바뀐 지 · 첫 바퀴를 알렸는지 · 1·2등이 붙어 있던 시간 · 따라가는 차가 막히거나 이탈한 때
+const caster = createCaster(store.get('mini4wd.cast', true) !== false); let openAt = 0, leadIdx = -1, leadT = 0, lapSaid = false, finalSaid = false, closeT = 0, stallAt = -1;      // 경기 화면이 열린 때(대기 멘트는 70초까지만) · 지금 1등 · 1등이 바뀐 지 · 첫 바퀴를 알렸는지 · 1·2등이 붙어 있던 시간 · 따라가는 차가 막히거나 이탈한 때
 function castUI() { const b = $('castBtn'); b.classList.toggle('off', !caster.on); b.title = caster.on ? '중계 끄기' : '중계 켜기'; b.setAttribute('aria-pressed', caster.on); b.querySelector('use').setAttribute('href', caster.on ? '#i-mic' : '#i-micoff'); }
 $('castBtn').onclick = () => { caster.on = !caster.on; store.set('mini4wd.cast', caster.on); castUI(); say(caster.on ? '🎙️ 중계 켜짐' : '중계 꺼짐'); }; castUI();
 function castRace(real) {      // 매 프레임 순위와 간격을 보고 알릴 것
   const me = cars[selCar], on = cars.filter(c => !c.finished);
+  caster.hold(on.length < cars.length || cars.some(c => c.state !== 'crash' && c.v > 20 && (track.Ltot * LAPS - c.s) / c.v / TIME_SCALE < 2));      // 곧 골인이거나 누가 골인했으면 골인 말고는 새 말을 시작하지 않는다
   if (stallAt >= 0 && raceT - stallAt > 1.5 * TIME_SCALE && me.state === 'ground' && me.v > 35) { stallAt = -1; if (!me.finished) caster.say('resume'); }
   if (on.length === cars.length && raceT > 3 * TIME_SCALE) {
     const s = Math.max(...cars.map(c => c.s)); if (!lapSaid && s > track.Ltot * .4) { lapSaid = true; if (s < track.Ltot * .8) caster.say('lap1'); }
     const left = (track.Ltot - s % track.Ltot) / Math.max(20, ...cars.map(c => c.v)) / TIME_SCALE;      // 맨 앞 차가 결승선에 닿기까지(실제 초). 바퀴 안내·골인과 부딪히지 않을 때만 한마디 한다
-    if (left > 2.3) caster.say(rain.on ? 'idleRain' : 'idle'); if (left > 3.8) caster.say('idleLong');
+    if (left > 2.3) { caster.say('idle'); if (night) caster.say('idleNight'); if (rain.on) caster.say('idleRain'); } if (left > 3.8) caster.say('idleLong');
   }
+  if (on.length === cars.length && !finalSaid && cars.some(c => c.s > track.Ltot * (LAPS - .5))) { finalSaid = true; caster.say('final'); }
   if (on.length < cars.length || on.length < 2) { closeT = 0; return; }
   const [a, b] = ranking();
   if (raceT > 3 * TIME_SCALE && a.colorIdx !== leadIdx) { leadT += real; if (leadIdx < 0 || leadT > .35) { if (leadIdx >= 0) caster.say('lead'); leadIdx = a.colorIdx; leadT = 0; } } else leadT = 0;      // 엎치락뒤치락하는 동안에는 기다린다
   const near = b.s > track.Ltot && a.state !== 'crash' && b.state !== 'crash' && b.v > 20 && (a.s - b.s) / b.v / TIME_SCALE < .3;
+  if ((a.s - b.s) / Math.max(30, b.v) / TIME_SCALE > 2) caster.say('far');
   closeT = near ? closeT + real : 0; if (closeT > .7) { closeT = 0; caster.say('close'); }
 }
 function castEvent(e, i) {
@@ -1126,7 +1129,8 @@ function castEvent(e, i) {
   else if (t === 'save' && mine && e.peak > 0.2) caster.say('save');
   else if (t === 'land' && mine) caster.say('jump'); else if (t === 'empty') caster.say('batt');
   else if (t === 'lap' && e.n < LAPS && cars.every((c, j) => j === i || c.laps < e.n)) caster.say(e.n === LAPS - 1 ? 'last' : 'lap2');      // 맨 앞 차가 새 바퀴에 들어설 때
-  else if (t === 'finish') { if (!cars.some((c, j) => j !== i && c.finished)) caster.say('goal'); else if (mine) caster.say('goalMe'); }
+  else if (t === 'caught') caster.say('caught');
+  else if (t === 'finish') { const f = cars.filter((c, j) => j !== i && c.finished); if (!f.length) caster.say('goal'); else if (f.length === 1 && Math.abs(cars[i].finishTime - f[0].finishTime) < .25 * TIME_SCALE) caster.say('photo'); else if (mine) caster.say('goalMe'); }
   if (mine && /^(fall|bounceout|flyoff|kidslow|kidout|caught)$/.test(t)) stallAt = raceT;
 }
 function say(text, color = '#fff') { const m = $('msg'); m.textContent = text; m.style.color = color; msgT = 2.6; }
@@ -1147,7 +1151,7 @@ function startRace(opts) {
   showSign(signSpot && (signClear(signSpot, kidPlan.spots) ? signSpot : findSignSpot(track, kidPlan.spots)));      // 끝내 비킬 자리가 없는 코스에서는 경기 동안 현수막을 치운다
   greenOff = false; mode = 'countdown'; counting = false; readyAt = 0; readyText = ''; countT = -1; raceT = 0; lastCount = 4; finishAt = 0; resultShown = false; selCar = 0;
   $('editor').classList.add('hide'); $('home').classList.add('hide'); $('race').classList.remove('hide'); $('camMenu').classList.add('hide'); $('result').classList.add('hide'); $('toast').classList.add('hide');
-  $('msg').textContent = ''; $('center').textContent = ''; syncView(); caster.start(); leadIdx = -1; leadT = 0; lapSaid = false; closeT = 0; stallAt = -1; caster.say(cars.length === 3 ? 'grid' : 'ready');
+  $('msg').textContent = ''; $('center').textContent = ''; syncView(); caster.start(); openAt = performance.now(); leadIdx = -1; leadT = 0; lapSaid = finalSaid = false; closeT = 0; stallAt = -1; caster.say(cars.length === 1 ? 'solo' : cars.length === 3 && Math.random() < .5 ? 'grid' : 'ready');
   controls.enabled = false; controls.autoRotate = false; camMode = 0; resetLook(); controls.touches.ONE = THREE.TOUCH.ROTATE;
   root.position.set(0, 0, 0); root.rotation.y = 0;               // 레이스는 트랙 좌표계 그대로
   layoutGroup.visible = false; markerGroup.visible = false; selMesh.visible = false; ghostRoot.visible = ghostHi.visible = false;
@@ -1189,7 +1193,7 @@ function letGo(at) {
   }
   haptic('medium'); released = true; holding = false; reaction = j; raceT = Math.max(raceT, j.r / 1000 * TIME_SCALE);      // 창을 내려 두었다 와도 놓는 즉시 출발
   if (!garageLocked()) setRunning(true);
-  if (j.grade === 'perfect') caster.say('perfect');
+  caster.say(j.grade === 'perfect' ? 'perfect' : j.grade === 'good' ? '' : 'late');
   setGo(cars[meIdx], j.r); if (V.code) backend.sendGo(V.code, { s: raceSeed, r: j.r, p: readyAt, b: Math.round(cars[meIdx].charge0 * 1000) });
   say(`${j.label} · ${(j.r / 1000).toFixed(3)}초`, { perfect: '#6dffa8', good: '#9be7ff', late: '#ffd36b' }[j.grade] || '#ff8d8d'); startUI();
 }
@@ -1205,7 +1209,7 @@ function letGo(at) {
 /** 부정 출발: 이 판을 취소하고 '출발 준비'부터 다시 한다. name 이 없으면 내가 한 것 */
 function restartRound(name) {
   startRace({ roster: roomRoster.list, laps: roomRoster.laps, seed: nextSeed(raceSeed), again: true });
-  say(`🚫 ${name ? name + ' ' : ''}부정 출발! 다시 준비하세요`, '#ff8d8d'); beep(180, .5, 'square', .12);
+  say(`🚫 ${name ? name + ' ' : ''}부정 출발! 다시 준비하세요`, '#ff8d8d'); caster.stop(); caster.say('false'); beep(180, .5, 'square', .12);
 }
 /** 준비한 사람을 세어 카운트다운을 시작한다 */
 function checkReady() {
@@ -1241,9 +1245,9 @@ function raceTick(real) {
 /** 기록 저장을 먼저 끝내고, 하이라이트를 보여 준 뒤 결과를 띄운다 */
 function finishRace() {
   if (leaveAsk) closeModal(); setRunning(false);
-  resultShown = true; startUI(); countRace(); submitMyRecord(); venue.cheer(2.5);
+  resultShown = true; caster.hold(false); startUI(); countRace(); submitMyRecord(); venue.cheer(2.5);
   const clips = rec.clips(selCar, ranking()[0].colorIdx); if (!clips.length) { showResult(); return; }
-  replay = { clips, i: -1, fov: camera.fov }; nextClip();
+  replay = { clips, i: -1, fov: camera.fov }; nextClip(); caster.say('replay');
 }
 function nextClip() {
   replay.i++; const c = replay.clips[replay.i]; if (!c) { endReplay(); return; }
@@ -1600,7 +1604,7 @@ function showResult() {
   $('resTable').innerHTML = '<tr><th>순위</th><th>차</th><th>기록</th><th>출발</th><th>베스트 랩</th><th>코스아웃</th></tr>' + rk.map((c, i) =>
     `<tr class="${c.colorIdx === meIdx ? 'me' : ''}"><td>${i + 1}</td><td style="color:${NAME_COL[c.colorIdx]};font-weight:800">${c.name}</td><td>${c.finished ? fmtS(c.finishTime) : c.goMs == null ? '출발 안 함' : '주행 중'}</td><td>${c.goMs == null ? '--' : (c.goMs / 1000).toFixed(3) + '초'}</td><td>${fmtS(c.bestLap)}</td><td>${c.crashes}</td></tr>`).join('');
   $('result').classList.remove('hide');
-  if (win.finished) startConfetti(); if (win.finished && win.colorIdx !== meIdx) caster.say('end');
+  if (win.finished) startConfetti(); if (win.finished) caster.say(win.colorIdx === meIdx ? 'win' : 'end');
 }
 /** 레이스 1회 완주 → 해금 확인. 새로 열린 부품을 결과 화면에 보여 준다 */
 function countRace() {
@@ -2105,7 +2109,7 @@ function frame(now) {
     aimSun(controls.target.x, controls.target.z, 260);
   } else {
     if (mode === 'countdown') {
-      if (counting) countT += Math.min(1, real); else { checkReady(); if (!readyAt) caster.say('waiting'); }
+      if (counting) countT += Math.min(1, real); else { checkReady(); if (!readyAt && now - openAt < 70e3) { caster.say('waiting'); if (night) caster.say('waitNight'); if (rain.on) caster.say('waitRain'); } }
       const c = counting ? Math.max(0, Math.ceil(COUNT - countT)) : 4;
       if (c !== lastCount) { lastCount = c; $('center').textContent = c > 0 && c <= 3 ? c : ''; if (c <= 3) beep(c ? 520 : 390, c ? .18 : .4); startUI(); }
       if (countT >= greenAt) { greenPerf = now; mode = 'race'; $('center').textContent = 'GO!'; beep(1040, .5); startUI(); caster.say('go'); }

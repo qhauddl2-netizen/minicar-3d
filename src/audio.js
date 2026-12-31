@@ -49,14 +49,13 @@ export const sfx = {
   giggle: k => { for (let i = 0; i < 4; i++) setTimeout(() => sweep(620 + i * 40, 1050 - i * 60, .1, 'sine', .11 * k), i * 115); },      // 아기 웃음
   drop: () => { burst(240, .1, .4, .8, 'lowpass'); burst(1800, .05, .2, 2); },
 };
-/** 녹음 파일을 받아 풀어 둔다. 실패하면 null */
-export async function loadClip(url) {
-  try { const r = await fetch(url); return r.ok && ctx ? await ctx.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; }
-}
-/** 녹음 재생. stop() 은 툭 끊기지 않게 짧게 줄이며 멈춘다 */
-export function playClip(buf, vol = 1) {
-  if (!ctx || !buf || muted) return null; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; g.gain.value = vol; s.connect(g).connect(out); s.start(now());
-  return { stop() { const t = now(); g.gain.setTargetAtTime(0, t, .02); try { s.stop(t + .12); } catch { /* 이미 끝남 */ } } };
+/** 녹음 파일을 받아 둔다. 실패하면 null */
+export async function loadClip(url) { try { const r = await fetch(url); return r.ok ? await r.arrayBuffer() : null; } catch { return null; } }
+/** 녹음을 풀어서 바로 튼다. stop() 은 툭 끊기지 않게 짧게 줄이며 멈춘다 */
+export function playClip(data, vol = 1) {
+  if (!ctx || !data || muted) return null; let s = null, dead = false; const g = ctx.createGain(); g.gain.value = vol; g.connect(out);
+  ctx.decodeAudioData(data.slice(0)).then(buf => { if (dead) return; s = ctx.createBufferSource(); s.buffer = buf; s.connect(g); s.onended = () => g.disconnect(); s.start(now()); }).catch(() => { });
+  return { stop() { dead = true; if (!s) return; const t = now(); g.gain.setTargetAtTime(0, t, .05); try { s.stop(t + .3); } catch { /* 이미 끝남 */ } } };
 }
 /** 앱을 내리거나 창을 가리면 합성음을 통째로 멈춘다 (화면 갱신이 멈춰도 모터음은 계속 울리므로) */
 export function pauseAudio(on) { if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => { }); }
